@@ -76,6 +76,8 @@ export function SignatureScene3D({
 
   const slideMatRef = useRef<THREE.MeshBasicMaterial>(null)
   const reflectionMatRef = useRef<THREE.MeshBasicMaterial>(null)
+  const slideGroupRef = useRef<THREE.Group>(null)
+  const mirrorGroupRef = useRef<THREE.Group>(null)
   const slideTexRef = useRef<THREE.CanvasTexture | null>(null)
   const slideCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const fontsRef = useRef<{ inter: string; serif: string; mono: string } | null>(null)
@@ -133,7 +135,7 @@ export function SignatureScene3D({
   // Slide fills roughly half the frame at the start and most of it by the dolly-in.
   const slideDims = useMemo(() => {
     // Bottom edge sits on the floor so the mirror reads as a contact reflection.
-    if (aspect === '9:16') return { w: 0.92, h: 1.64, x: 0, y: 0.835, rotY: -0.06 }
+    if (aspect === '9:16') return { w: 0.86, h: 1.48, x: 0, y: 0.76, rotY: -0.04 }
     if (aspect === '1:1') return { w: 1.85, h: 1.55, x: 0.12, y: 0.795, rotY: -0.16 }
     return { w: 2.35, h: 1.32, x: 0.18, y: 0.68, rotY: -0.16 }
   }, [aspect])
@@ -148,16 +150,21 @@ export function SignatureScene3D({
     const ar = aspectToNumber(aspect)
     const portrait = ar < 0.7
     const zMul = portrait ? 1 : ar < 1.1 ? 1.1 : 1.0
+    const raw = masterTimeRef.current - SIGNATURE_SCENE.start
+    const slideIn = reducedMotion ? 1 : smoother(clamp((raw + 1.15) / 1.9, 0, 1))
+    const slideX = lerp(portrait ? 1.35 : 3.45, slideDims.x, slideIn)
+    if (slideGroupRef.current) slideGroupRef.current.position.set(slideX, slideDims.y, 0)
+    if (mirrorGroupRef.current) mirrorGroupRef.current.position.set(slideX, 0.02, 0)
     cam.position.set(
-      lerp(portrait ? -0.12 : -1.05, portrait ? 0.02 : -0.55, camK),
-      lerp(portrait ? 1.05 : 0.52, portrait ? 1.12 : 0.6, camK),
-      lerp(portrait ? 6.8 : 5.8, portrait ? 5.6 : 4.2, camK) * zMul,
+      lerp(portrait ? 0.02 : -1.05, portrait ? 0.0 : -0.55, camK),
+      lerp(portrait ? 1.22 : 0.52, portrait ? 1.28 : 0.6, camK),
+      lerp(portrait ? 8.2 : 5.8, portrait ? 7.2 : 4.2, camK) * zMul,
     )
     if (cam instanceof THREE.PerspectiveCamera) {
-      cam.fov = portrait ? 36 : 34
+      cam.fov = portrait ? 33 : 34
       cam.updateProjectionMatrix()
     }
-    lookTargetRef.current.set(slideDims.x * 0.45, portrait ? 0.72 : slideDims.y * 0.35, portrait ? 0.4 : 0.15)
+    lookTargetRef.current.set(slideX * 0.45, portrait ? 0.58 : slideDims.y * 0.35, portrait ? 0.25 : 0.15)
     cam.lookAt(lookTargetRef.current)
     applyCameraLife(cam, clock.getElapsedTime(), reducedMotion)
 
@@ -203,31 +210,31 @@ export function SignatureScene3D({
             ctx.clearRect(0, 0, w, h)
             ctx.save()
             // Flip so the slide's bottom edge sits against the card, then smear it into streaks.
-            ctx.filter = 'blur(4px)'
+            ctx.filter = 'blur(9px)'
             ctx.translate(0, h * 0.7)
-            ctx.scale(1, -1)
-            ctx.globalAlpha = 0.88
-            ctx.drawImage(canvas, 0, 0, w, h * 0.7)
+            ctx.scale(1, -1.05)
+            ctx.globalAlpha = 0.8
+            ctx.drawImage(canvas, 0, 0, w, h * 0.66)
             ctx.restore()
             ctx.save()
-            ctx.filter = 'blur(9px)'
-            for (let i = 1; i <= 6; i++) {
-              ctx.globalAlpha = 0.14 * (1 - i / 7)
-              ctx.translate(0, h * 0.7)
-              ctx.scale(1, -1)
-              ctx.drawImage(canvas, 0, i * (h / 16), w, h * 0.7)
+            ctx.filter = 'blur(14px)'
+            for (let i = 1; i <= 7; i++) {
+              ctx.globalAlpha = 0.12 * (1 - i / 8)
+              ctx.translate(0, h * 0.62)
+              ctx.scale(1, -1.15)
+              ctx.drawImage(canvas, 0, i * (h / 12), w, h * 0.55)
               ctx.setTransform(1, 0, 0, 1, 0, 0)
             }
             ctx.restore()
             ctx.globalAlpha = 1
             ctx.globalCompositeOperation = 'source-atop'
-            ctx.fillStyle = 'rgba(70, 78, 86, 0.22)'
+            ctx.fillStyle = 'rgba(50, 58, 66, 0.18)'
             ctx.fillRect(0, 0, w, h)
             ctx.globalCompositeOperation = 'destination-in'
             const fade = ctx.createLinearGradient(0, 0, 0, h)
-            fade.addColorStop(0, 'rgba(0,0,0,0.9)')
-            fade.addColorStop(0.35, 'rgba(0,0,0,0.62)')
-            fade.addColorStop(0.72, 'rgba(0,0,0,0.24)')
+            fade.addColorStop(0, 'rgba(0,0,0,0.78)')
+            fade.addColorStop(0.4, 'rgba(0,0,0,0.42)')
+            fade.addColorStop(0.72, 'rgba(0,0,0,0.14)')
             fade.addColorStop(1, 'rgba(0,0,0,0)')
             ctx.fillStyle = fade
             ctx.fillRect(0, 0, w, h)
@@ -279,7 +286,7 @@ export function SignatureScene3D({
       </mesh>
 
       {/* Emissive glowing slide standing right-of-centre */}
-      <group position={[slideDims.x, slideDims.y, 0]} rotation={[0, slideDims.rotY, 0]}>
+      <group ref={slideGroupRef} rotation={[0, slideDims.rotY, 0]}>
         <mesh position={[0, 0, -0.015]}>
           <boxGeometry args={[slideDims.w + 0.03, slideDims.h + 0.03, 0.02]} />
           <meshStandardMaterial color="#191B20" roughness={0.65} metalness={0.2} />
@@ -295,13 +302,13 @@ export function SignatureScene3D({
       </group>
 
       {/* Floor mirror: a blurred smear lying on the ground, sharpest where it meets the slide. */}
-      <group position={[slideDims.x, 0.02, 0]} rotation={[0, slideDims.rotY, 0]}>
+      <group ref={mirrorGroupRef} rotation={[0, slideDims.rotY, 0]}>
       <mesh
-        position={[0, 0, slideDims.h * 0.78]}
+        position={[0, 0, slideDims.h * 0.68]}
         rotation={[-Math.PI / 2, 0, 0]}
         renderOrder={4}
       >
-        <planeGeometry args={[slideDims.w * 1.5, slideDims.h * 1.72]} />
+        <planeGeometry args={[slideDims.w * 1.4, slideDims.h * 1.5]} />
         <meshBasicMaterial
           ref={reflectionMatRef}
           transparent

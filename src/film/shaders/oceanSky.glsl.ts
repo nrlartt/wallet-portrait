@@ -60,10 +60,12 @@ void main() {
   float sunBand = pow(sunAlign, 14.0) * smoothstep(0.12, 0.0, elev);
   sky = mix(sky, vec3(0.55, 0.46, 0.32), sunBand * 0.38);
 
-  vec2 cuv = dir.xz * vec2(3.4, 4.0);
+  // Elevation has to be in the cloud domain. Sampling only dir.xz paints
+  // a constant value down every vertical column, which reads as streaks.
+  vec2 cuv = vec2(dir.x * 2.6 + dir.z * 0.45, dir.z * 1.7 + dir.y * 3.4);
   vec2 drift = vec2(uTime * 0.012, uTime * 0.004);
   float c1 = fbm(cuv + drift);
-  float c2 = fbm(cuv * 2.2 - drift * 1.7 + 5.1);
+  float c2 = fbm(cuv * 1.9 - drift * 1.7 + 5.1);
   float dens = smoothstep(0.50, 0.84, c1 * 0.62 + c2 * 0.48);
   dens *= smoothstep(0.0, 0.09, h);
   dens *= smoothstep(0.78, 0.30, h);
@@ -73,12 +75,15 @@ void main() {
   vec3 cloudCol = mix(cloudDark, cloudLit, clamp(rim * 1.1, 0.0, 1.0));
   sky = mix(sky, cloudCol, dens * 0.92);
 
-  sky += vec3(1.15, 0.95, 0.62) * pow(sunAlign, 90.0) * 1.15;
-  float disc = smoothstep(0.9986, 0.9995, sunAlign);
-  sky = mix(sky, vec3(16.0, 14.5, 11.0), disc);
+  sky += vec3(1.25, 1.02, 0.68) * pow(sunAlign, 36.0) * 1.6;
+  float disc = smoothstep(0.9965, 0.9992, sunAlign);
+  sky = mix(sky, vec3(10.0, 8.6, 6.2), disc);
 
   float above = smoothstep(-0.02, 0.055, h);
   sky = mix(belowCol, sky, above);
+  // Break the 8-bit bands that show up as vertical strips in a smooth gradient.
+  float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+  sky += (dither - 0.5) * 0.008;
   gl_FragColor = vec4(sky, 1.0);
 }
 `

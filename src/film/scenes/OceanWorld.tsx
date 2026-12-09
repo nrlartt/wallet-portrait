@@ -17,13 +17,14 @@ import {
 } from '../shaders/gerstnerOcean.glsl'
 import { GOD_RAYS_FRAGMENT, GOD_RAYS_VERTEX } from '../shaders/godRays.glsl'
 import { OCEAN_SKY_FRAGMENT, OCEAN_SKY_VERTEX } from '../shaders/oceanSky.glsl'
+import { PAGE_CURL_FRAGMENT, PAGE_CURL_VERTEX } from '../shaders/pageCurl.glsl'
 import {
   UNDERWATER_SURFACE_FRAGMENT,
   UNDERWATER_SURFACE_VERTEX,
 } from '../shaders/underwaterSurface.glsl'
 import { useFilmStore } from '../store'
 import { clamp01, lerp, projectWorldPointToStagePct } from '../utils/color'
-import { resolveCssFontFamily } from './00-report/slideCanvas'
+import { drawAgendaChartSlide, resolveCssFontFamily } from './00-report/slideCanvas'
 import { AnchorChain } from './02-boat/anchorChain'
 import {
   createBoatCreaseGeometry,
@@ -125,9 +126,9 @@ export function OceanWorld({
   // Low sun, left of the boat, so the glitter path sits in the left half of frame.
   // Wallet 24h change still moves the disc, but it stays on the horizon.
   const sunDirVec = useMemo(() => {
-    const elevDeg = Math.min(8, Math.max(5.5, boatMap.sunElevDeg * 0.12 + 5.8))
+    const elevDeg = Math.min(3.4, Math.max(2.4, boatMap.sunElevDeg * 0.03 + 2.6))
     const elev = THREE.MathUtils.degToRad(elevDeg)
-    const azim = THREE.MathUtils.degToRad(-168)
+    const azim = THREE.MathUtils.degToRad(-174)
     return new THREE.Vector3(
       Math.cos(elev) * Math.sin(azim),
       Math.sin(elev),
@@ -135,12 +136,44 @@ export function OceanWorld({
     ).normalize()
   }, [boatMap.sunElevDeg])
 
+  // Chart page that folds into the paper boat across the tower -> boat boundary.
+  const curlPage = useMemo(() => {
+    if (typeof document === 'undefined') return null
+    const canvas = document.createElement('canvas')
+    const pts = story.curve30d.points ?? []
+    const sans = resolveCssFontFamily('--font-sans', 'sans-serif')
+    drawAgendaChartSlide(canvas, pts.length > 1 ? pts : [{ usd: 1 }, { usd: 1 }], sans, 'portrait')
+    const tex = new THREE.CanvasTexture(canvas)
+    tex.colorSpace = THREE.SRGBColorSpace
+    const geo = new THREE.PlaneGeometry(3.7, 2.2, 72, 48)
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uFold: { value: 0 },
+        uMap: { value: tex },
+      },
+      vertexShader: PAGE_CURL_VERTEX,
+      fragmentShader: PAGE_CURL_FRAGMENT,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    })
+    return { geo, mat, tex }
+  }, [story])
+
+  useEffect(() => {
+    return () => {
+      curlPage?.geo.dispose()
+      curlPage?.mat.dispose()
+      curlPage?.tex.dispose()
+    }
+  }, [curlPage])
+
   // Refs for mutable Three.js objects & instanced meshes
   const waterGroupRef = useRef<THREE.Group>(null)
   const seabedMeshRef = useRef<THREE.Mesh>(null)
   const gerstnerMeshRef = useRef<THREE.Mesh | null>(null)
   const gerstnerMatRef = useRef<THREE.ShaderMaterial | null>(null)
   const boatGroupRef = useRef<THREE.Group>(null)
+  const curlMeshRef = useRef<THREE.Mesh>(null)
   const chainAnchorRef = useRef<THREE.Group>(null)
   const ladderGroupRef = useRef<THREE.Group>(null)
   const flagMeshRef = useRef<THREE.Mesh>(null)
@@ -359,6 +392,7 @@ export function OceanWorld({
         uSunDir: { value: sunDirVec.clone() },
         uCamPos: { value: new THREE.Vector3(0, 1, 10) },
         uBoatXZ: { value: new THREE.Vector2(1.5, 0.2) },
+        uWakeDir: { value: new THREE.Vector2(0, -1) },
         uHullR: { value: 1.4 },
         uNormalMap: { value: normalsTex },
       },
@@ -564,8 +598,11 @@ export function OceanWorld({
     }
 
     const boatWorldVisible = boatMap.variant !== 'empty' || tMaster >= 42
+    const curlActive = !reducedMotion && tMaster >= 26.15 && tMaster <= 28.95
+    const boatReveal = reducedMotion ? 1 : smoother(clamp01((tMaster - 28.35) / 0.5))
+    const showBoatMesh = boatWorldVisible && (!curlActive || boatReveal > 0.08)
     if (boatGroupRef.current) {
-      boatGroupRef.current.visible = boatWorldVisible
+      boatGroupRef.current.visible = showBoatMesh
       // Right third of a 16:9 frame. Portrait keeps the boat centred and lower.
       // Keep the hero large on the right during #boat, then ease back so #surface can frame it.
       const diveK = smoother(clamp01((tMaster - 40.2) / 2.6))
@@ -577,13 +614,37 @@ export function OceanWorld({
       boatGroupRef.current.scale.setScalar(boatScale)
       boatGroupRef.current.rotation.set(rollRad, yaw, pitchRad)
       if (chainAnchorRef.current) {
-        chainAnchorRef.current.visible = boatWorldVisible && tMaster >= 28
+        chainAnchorRef.current.visible = showBoatMesh && tMaster >= 28.4
         chainAnchorRef.current.position.set(boatX - 0.15, 0, boatZ + 1.15)
       }
       if (gerstnerMatRef.current) {
         const boatU = gerstnerMatRef.current.uniforms
         ;(boatU.uBoatXZ.value as THREE.Vector2).set(boatX, boatZ)
-        boatU.uHullR.value = boatWorldVisible ? 0.32 * boatScale : 0
+        // Stern points away from the camera so the wake trails behind the bow.
+        ;(boatU.uWakeDir.value as THREE.Vector2).set(-Math.sin(yaw), -Math.cos(yaw))
+        boatU.uHullR.value = showBoatMesh ? 0.32 * boatScale : 0
+      }
+    }
+    if (curlMeshRef.current && curlPage) {
+      curlMeshRef.current.visible = curlActive
+      if (curlActive) {
+        const kCurl = clamp01((tMaster - 26.15) / 2.7)
+        const fold = smoother(clamp01(kCurl / 0.66))
+        const settle = smoother(clamp01((kCurl - 0.48) / 0.52))
+        curlPage.mat.uniforms.uFold.value = fold
+        const endX = isPortrait ? 0.15 : 1.55
+        const endZ = isPortrait ? 0.35 : 0.15
+        curlMeshRef.current.position.set(
+          lerp(isPortrait ? 0.0 : 0.1, endX, settle),
+          lerp(isPortrait ? 1.15 : 1.32, bobY + 0.18, settle),
+          lerp(isPortrait ? 1.15 : 2.15, endZ + 0.15, settle),
+        )
+        curlMeshRef.current.rotation.set(
+          lerp(-0.48, 0.04, settle),
+          lerp(isPortrait ? -0.15 : -0.55, isPortrait ? 0.12 : 0.5, settle),
+          lerp(0.18, 0.0, settle),
+        )
+        curlMeshRef.current.scale.setScalar(lerp(isPortrait ? 0.72 : 1.22, 0.34, settle))
       }
     }
     if (boatHullMatRef.current) {
@@ -908,6 +969,16 @@ export function OceanWorld({
 
       {/* Three.js Water container */}
       <group ref={waterGroupRef} />
+
+      {curlPage && (
+        <mesh
+          ref={curlMeshRef}
+          geometry={curlPage.geo}
+          material={curlPage.mat}
+          visible={false}
+          frustumCulled={false}
+        />
+      )}
 
       {/* Underside of water with Snell's Window & shimmering TIR */}
       <mesh ref={underWaterMeshRef} position={[0, -0.002, 0]} rotation={[Math.PI / 2, 0, 0]} renderOrder={2}>

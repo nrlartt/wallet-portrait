@@ -2,14 +2,19 @@
 
 import { useFrame } from '@react-three/fiber'
 import { Bloom, EffectComposer } from '@react-three/postprocessing'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { formatUsd } from '@/src/story/format'
 import type { StoryJSON } from '@/src/story/types'
 import { aspectToNumber } from '../../camera/fitCamera'
 import { applyCameraLife, clamp, lerp, smoother } from '../../ease'
 import { FilmGrade, GRADES } from '../../post/FilmGrade'
-import { GRADIENT_SKY_FRAGMENT, GRADIENT_SKY_VERTEX } from '../../shaders/gradientSky.glsl'
+import {
+  SALT_FLAT_FRAGMENT,
+  SALT_FLAT_VERTEX,
+  TOWER_SKY_FRAGMENT,
+  TOWER_SKY_VERTEX,
+} from '../../shaders/towerPlain.glsl'
 import { useFilmStore } from '../../store'
 import { useSceneLocal } from '../../useSceneLocal'
 import { SCENES } from '../../timeline'
@@ -177,11 +182,17 @@ export function TowerScene3D({
   const stackGroupRef = useRef<THREE.Group>(null)
   const curveGroupRef = useRef<THREE.Group>(null)
 
-  // Sky uniforms held cleanly via state so useFrame never mutates a useMemo output
-  const [skyUniforms] = useState(() => ({
-    uZenithColor: { value: new THREE.Color('#6FA4D4') },
-    uHorizonColor: { value: new THREE.Color('#C9D7E4') },
-  }))
+  const skyUniforms = useMemo(
+    () => ({
+      uTime: { value: 0 },
+    }),
+    [],
+  )
+  const portraitPlate = aspect === '9:16'
+  const plateW = portraitPlate ? 2.35 : 5.35
+  const plateH = portraitPlate ? 3.15 : 3.15
+  const plateX = portraitPlate ? 0 : 4.35
+  const plateY = plateH * 0.5 + 0.04
 
   // Reusable camera look target & scratch Box3 (zero per-frame allocations)
   const lookTargetRef = useRef(new THREE.Vector3(0, 1.4, 0))
@@ -199,6 +210,17 @@ export function TowerScene3D({
     tex.anisotropy = 4
     return tex
   }, [story.curve30d.points])
+
+  const groundUniforms = useMemo(
+    () => ({
+      uTime: { value: 0 },
+      uCam: { value: new THREE.Vector3(0, 2, 8) },
+      uCardCenter: { value: new THREE.Vector3(plateX, plateY, 0.02) },
+      uCardSize: { value: new THREE.Vector2(plateW, plateH) },
+      uCardMap: { value: baseSlideTex },
+    }),
+    [baseSlideTex, plateH, plateW, plateX, plateY],
+  )
 
   // Build 7 sampled "Day N · $val" strip textures reused across the 28 sheets
   const labelTextures = useMemo(() => {
@@ -262,63 +284,89 @@ export function TowerScene3D({
   const cloudNodes = useMemo(() => {
     const seeds = mapped.cloudSeeds
     const items: Array<{ pos: [number, number, number]; scale: number; opacity: number; speed: number }> = []
-    const baseY = 1.15
-    for (let i = 0; i < 18; i++) {
-      const angle = (i / 18) * Math.PI * 2 + seeds[i % 3] * 1.1
-      const radius = 16 + (i % 5) * 3.2
-      const y = 4.2 + ((i % 5) - 2) * 0.45
+    for (let i = 0; i < 8; i++) {
+      const angle = -0.9 + (i / 7) * 2.1 + seeds[i % 3] * 0.15
+      const radius = 18 + (i % 3) * 4
+      const y = 4.6 + (i % 4) * 1.25
       items.push({
-        pos: [Math.cos(angle) * radius, y, Math.sin(angle) * radius - 10],
-        scale: 9 + (i % 3) * 3.2,
-        opacity: 0.32 + (i % 3) * 0.08,
-        speed: (i % 2 === 0 ? 1 : -1) * (0.04 + (i % 4) * 0.015),
+        pos: [Math.sin(angle) * radius + 1.4, y, -Math.cos(angle) * 5 - 10],
+        scale: 24 + (i % 3) * 9,
+        opacity: 0.62 + (i % 3) * 0.08,
+        speed: (i % 2 === 0 ? 1 : -1) * 0.03,
       })
     }
     return items
   }, [mapped.heightMeters, mapped.cloudSeeds])
+
+  const cloudMaterials = useMemo(() => {
+    if (!cloudTex) return []
+    const vert = `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`
+    const frag = `uniform sampler2D uMap; uniform float uOpacity; varying vec2 vUv; void main(){ float a=texture2D(uMap,vUv).a*uOpacity; if(a<0.03) discard; float up=smoothstep(0.12,0.88,vUv.y); vec3 col=mix(vec3(0.66,0.72,0.82), vec3(1.08,1.0,0.93), up); col+=vec3(0.16,0.07,0.02)*smoothstep(0.35,1.0,vUv.x)*up; gl_FragColor=vec4(col,a); }`
+    return cloudNodes.flatMap(c =>
+      [1, 0.55].map(
+        gain =>
+          new THREE.ShaderMaterial({
+            transparent: true,
+            depthWrite: false,
+            toneMapped: false,
+            uniforms: {
+              uMap: { value: cloudTex },
+              uOpacity: { value: c.opacity * gain },
+            },
+            vertexShader: vert,
+            fragmentShader: frag,
+          }),
+      ),
+    )
+  }, [cloudNodes, cloudTex])
+
+  useEffect(() => {
+    return () => {
+      for (const mat of cloudMaterials) mat.dispose()
+    }
+  }, [cloudMaterials])
 
   useFrame(({ camera, clock }) => {
     const cam = camera as THREE.PerspectiveCamera
     const t = clamp(masterTimeRef.current - TOWER_SCENE.start, 0, TOWER_SCENE.duration)
     const aspectRatio = aspectToNumber(aspect)
     const portrait = aspectRatio < 0.7
-    const portraitZoom = portrait ? 1.34 : aspectRatio < 1.1 ? 1.12 : 1.0
     const H = mapped.heightMeters
-    const plateX = portrait ? 0 : 4.7
+    skyUniforms.uTime.value = reducedMotion ? 0 : t
+    groundUniforms.uTime.value = reducedMotion ? 0 : t
+    groundUniforms.uCam.value.copy(camera.position)
 
-    // 0..4.5s close on the chart plate, 4.5..9.5s pull left so the headline
-    // sits in open sky, 9.5..16s the plate grows into a page stack.
-    let camX = plateX - 1.2
-    let camY = 1.15
-    let camZ = 5.6
+    // Close on the chart, then ease left so the card stays large over the salt flat.
+    let camX = plateX - 0.6
+    let camY = plateY
+    let camZ = portrait ? 9.2 : 5.4
     let lookX = plateX
-    let lookY = 1.7
-    let fov = 30
+    let lookY = plateY
+    let fov = portrait ? 34 : 30
 
     if (t < 4.5) {
       const k0 = smoother(t / 4.5)
-      camX = portrait ? plateX : lerp(plateX - 0.4, plateX - 1.6, k0)
-      camY = lerp(portrait ? 1.85 : 1.35, portrait ? 1.95 : 1.5, k0)
-      camZ = lerp(portrait ? 8.2 : 5.2, portrait ? 9.0 : 6.8, k0) * portraitZoom
-      lookX = plateX
-      lookY = lerp(portrait ? 1.85 : 1.7, portrait ? 1.8 : 1.55, k0)
-      fov = lerp(portrait ? 32 : 28, portrait ? 34 : 32, k0)
+      camX = portrait ? plateX : lerp(plateX - 0.2, plateX - 1.15, k0)
+      camY = lerp(portrait ? plateY + 0.15 : plateY + 0.05, portrait ? plateY + 0.05 : plateY - 0.15, k0)
+      camZ = lerp(portrait ? 8.4 : 4.4, portrait ? 9.0 : 5.6, k0)
+      lookY = plateY
+      fov = lerp(portrait ? 32 : 26, portrait ? 34 : 30, k0)
     } else if (t < 9.5) {
       const k1 = smoother((t - 4.5) / 5.0)
-      camX = lerp(portrait ? plateX : plateX - 1.6, portrait ? plateX : -3.4, k1)
-      camY = lerp(portrait ? 1.95 : 1.5, portrait ? 2.15 : 1.9, k1)
-      camZ = lerp(portrait ? 9.0 : 6.8, portrait ? 10.2 : 11.2, k1) * portraitZoom
-      lookX = portrait ? plateX : lerp(plateX, plateX + 0.35, k1)
-      lookY = lerp(portrait ? 1.8 : 1.55, portrait ? 1.75 : 1.45, k1)
-      fov = lerp(portrait ? 34 : 32, portrait ? 36 : 36, k1)
+      camX = portrait ? plateX : lerp(plateX - 3.4, plateX - 6.6, k1)
+      camY = portrait ? lerp(plateY + 0.15, plateY + 0.35, k1) : lerp(1.45, 1.85, k1)
+      camZ = portrait ? lerp(9.4, 11.6, k1) : lerp(8.6, 12.8, k1)
+      lookX = plateX + (portrait ? 0 : 0.35)
+      lookY = portrait ? plateY * 0.9 : plateY * 0.62
+      fov = lerp(portrait ? 34 : 30, portrait ? 36 : 34, k1)
     } else {
       const k2 = smoother((t - 9.5) / 6.5)
-      camX = lerp(portrait ? plateX : -2.2, portrait ? plateX : 0.4, k2)
-      camY = lerp(portrait ? 2.1 : 1.7, H * 0.42 + (portrait ? 1.8 : 1.4), k2)
-      camZ = lerp(portrait ? 10.0 : 10.2, portrait ? 10.6 : 8.6, k2) * portraitZoom
-      lookX = portrait ? plateX : lerp(plateX - 0.4, plateX - 1.2, k2)
-      lookY = lerp(portrait ? 1.75 : 1.5, H * 0.38 + (portrait ? 1.7 : 1.6), k2)
-      fov = lerp(portrait ? 36 : 36, portrait ? 40 : 42, k2)
+      camX = portrait ? plateX : lerp(plateX - 2.2, plateX - 1.2, k2)
+      camY = lerp(portrait ? plateY + 0.2 : 1.15, H * 0.34 + (portrait ? 1.6 : 1.2), k2)
+      camZ = portrait ? lerp(10.2, 11.0, k2) : lerp(7.4, 8.2, k2)
+      lookX = plateX
+      lookY = lerp(portrait ? plateY : plateY - 0.1, H * 0.3 + 1.3, k2)
+      fov = lerp(portrait ? 36 : 33, portrait ? 40 : 40, k2)
     }
 
     const stackK = smoother(clamp((t - 9.0) / 6.0, 0, 1))
@@ -393,15 +441,15 @@ export function TowerScene3D({
 
   return (
     <>
-      <fog attach="fog" args={['#7E92A6', 90, 240]} />
+      <fog attach="fog" args={['#E4C8AE', 70, 210]} />
 
-      {/* Sky dome: zenith #2F6BAD -> horizon #BECAD5 */}
       <mesh geometry={skyGeo}>
         <shaderMaterial
           side={THREE.BackSide}
           depthWrite={false}
-          vertexShader={GRADIENT_SKY_VERTEX}
-          fragmentShader={GRADIENT_SKY_FRAGMENT}
+          toneMapped={false}
+          vertexShader={TOWER_SKY_VERTEX}
+          fragmentShader={TOWER_SKY_FRAGMENT}
           uniforms={skyUniforms}
         />
       </mesh>
@@ -418,32 +466,34 @@ export function TowerScene3D({
         shadow-mapSize={[1024, 1024]}
       />
 
-      {/* Unlit salt flat. Standard lighting was clipping this plane to white under the grade. */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]}>
-        <planeGeometry args={[240, 240]} />
-        <shaderMaterial
-          toneMapped={false}
-          vertexShader={`varying vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`}
-          fragmentShader={`varying vec3 vW; void main(){ vec3 V=normalize(cameraPosition-vW); float f=pow(1.0-clamp(V.y,0.0,1.0),2.2); vec3 salt=vec3(0.10,0.145,0.17); vec3 sheen=vec3(0.52,0.60,0.66); gl_FragColor=vec4(mix(salt,sheen,f*0.7),1.0); }`}
-        />
-      </mesh>
-
-      {/* Large chart plate — the same curve, standing on the wet plain like the reference. */}
       {baseSlideTex && (
-        <group ref={heroGroupRef} position={[aspect === '9:16' ? 0 : 4.7, aspect === '9:16' ? 1.7 : 1.42, 0]}>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]}>
+          <planeGeometry args={[240, 240, 1, 1]} />
+          <shaderMaterial
+            toneMapped={false}
+            vertexShader={SALT_FLAT_VERTEX}
+            fragmentShader={SALT_FLAT_FRAGMENT}
+            uniforms={groundUniforms}
+          />
+        </mesh>
+      )}
+
+      {/* Large chart plate standing on the wet plain. */}
+      {baseSlideTex && (
+        <group ref={heroGroupRef} position={[plateX, plateY, 0]}>
           <mesh position={[0, 0, -0.03]} castShadow>
-            <boxGeometry args={[aspect === '9:16' ? 2.55 : 5.55, aspect === '9:16' ? 3.28 : 3.12, 0.06]} />
+            <boxGeometry args={[plateW + 0.16, plateH + 0.14, 0.06]} />
             <meshStandardMaterial color="#E4DDD2" roughness={0.72} metalness={0.02} />
           </mesh>
           <mesh position={[0, 0, 0.02]}>
-            <planeGeometry args={[aspect === '9:16' ? 2.4 : 5.35, aspect === '9:16' ? 3.12 : 2.96]} />
+            <planeGeometry args={[plateW, plateH]} />
             <meshBasicMaterial map={baseSlideTex} toneMapped={false} />
           </mesh>
         </group>
       )}
 
       {/* Tiny human silhouette for scale on the reflective plain. */}
-      <group position={[-4.8, 0, 11]}>
+      <group position={[plateX - 9.2, 0, 7.5]} scale={0.65}>
         <mesh position={[0, 0.28, 0]}>
           <capsuleGeometry args={[0.07, 0.28, 3, 6]} />
           <meshBasicMaterial color="#1A1C22" />
@@ -451,7 +501,7 @@ export function TowerScene3D({
       </group>
 
       {/* Page stack grows out of the top of the chart after the pullback. */}
-      <group ref={stackGroupRef} position={[aspect === '9:16' ? 0.05 : 4.7, aspect === '9:16' ? 3.4 : 3.15, -0.4]} visible={false}>
+      <group ref={stackGroupRef} position={[plateX, plateY + plateH * 0.5 + 0.15, -0.4]} visible={false}>
         {pages.map((p, idx) => {
           const isTop = idx === pages.length - 1
           const edgeTex = labelTextures[p.labelSlot]
@@ -506,15 +556,18 @@ export function TowerScene3D({
       {cloudTex && (
         <group ref={cloudGroupRef}>
           {cloudNodes.map((c, idx) => (
-            <mesh key={idx} position={c.pos}>
-              <planeGeometry args={[c.scale, c.scale * 0.62]} />
-              <meshBasicMaterial
-                map={cloudTex}
-                transparent
-                opacity={c.opacity}
-                depthWrite={false}
-              />
-            </mesh>
+            <group key={idx} position={c.pos}>
+              {[0, 1].map(layer => (
+                <mesh
+                  key={layer}
+                  position={[0, layer * 0.35, layer * -0.6]}
+                  scale={1 + layer * 0.18}
+                  material={cloudMaterials[idx * 2 + layer]}
+                >
+                  <planeGeometry args={[c.scale, c.scale * 0.58]} />
+                </mesh>
+              ))}
+            </group>
           ))}
         </group>
       )}

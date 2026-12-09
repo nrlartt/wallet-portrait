@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
 import type { SceneId } from '@/src/story/types'
 
-export type TransitionKind = 'fold' | 'wash' | 'dive' | 'portal' | 'zoom'
+export type TransitionKind = 'fold' | 'curl' | 'dive' | 'sheet' | 'zoom' | 'slide'
 
 export interface FilmTransition {
   from: SceneId
@@ -24,13 +24,13 @@ interface Spec {
 // Windows are long enough for the incoming WebGL world to compile before it is revealed.
 const SPECS: Spec[] = [
   { at: 12, from: 'report', to: 'tower', kind: 'fold', lead: 1.7, tail: 0.45 },
-  { at: 28, from: 'tower', to: 'boat', kind: 'wash', lead: 1.55, tail: 0.4 },
+  { at: 28, from: 'tower', to: 'boat', kind: 'curl', lead: 1.85, tail: 0.95 },
   { at: 42, from: 'boat', to: 'surface', kind: 'dive', lead: 1.2, tail: 0.45 },
   { at: 54, from: 'surface', to: 'deep', kind: 'dive', lead: 1.2, tail: 0.4 },
-  { at: 63, from: 'deep', to: 'gauge', kind: 'portal', lead: 1.35, tail: 0.25 },
+  { at: 63, from: 'deep', to: 'gauge', kind: 'sheet', lead: 1.7, tail: 0.55 },
   { at: 75, from: 'gauge', to: 'gears', kind: 'zoom', lead: 1.45, tail: 0.2 },
   { at: 86, from: 'gears', to: 'swarm', kind: 'zoom', lead: 1.35, tail: 0.2 },
-  { at: 96, from: 'swarm', to: 'signature', kind: 'portal', lead: 1.35, tail: 0.3 },
+  { at: 96, from: 'swarm', to: 'signature', kind: 'slide', lead: 1.5, tail: 0.7 },
 ]
 
 function smoother(t: number): number {
@@ -72,21 +72,28 @@ export function transitionStyles(tr: FilmTransition): { outStyle: CSSProperties;
       inStyle: { zIndex: 12, pointerEvents: 'none' },
     }
   }
-  if (tr.kind === 'wash') {
-    // Hold the tower sheet over a warming ocean, then let the sea eat it from the bottom.
-    const wipe = smoother(Math.max(0, (p - 0.16) / 0.84))
-    const eaten = (wipe * 100).toFixed(2)
+  if (tr.kind === 'curl') {
+    // The chart itself folds in the sea. The tower headline just gets out of the way.
+    const fade = smoother(Math.min(1, p / 0.42))
+    const boatIn = smoother(Math.max(0, (p - 0.62) / 0.38))
     return {
-      outStyle: {
-        clipPath: `inset(0 0 ${eaten}% 0)`,
-        zIndex: 16,
-        pointerEvents: 'none',
-      },
-      inStyle: {
-        clipPath: `inset(${(100 - wipe * 100).toFixed(2)}% 0 0 0)`,
-        zIndex: 18,
-        pointerEvents: 'none',
-      },
+      outStyle: { opacity: 1 - fade, zIndex: 20, pointerEvents: 'none' },
+      inStyle: { opacity: boatIn, zIndex: 18, pointerEvents: 'none' },
+    }
+  }
+  if (tr.kind === 'sheet') {
+    // A full-frame square of water sits over the next plate, then thins out.
+    const open = smoother(Math.max(0, (p - 0.28) / 0.72))
+    return {
+      outStyle: { opacity: 1 - open, zIndex: 12, pointerEvents: 'none' },
+      inStyle: { zIndex: 8, pointerEvents: 'none' },
+    }
+  }
+  if (tr.kind === 'slide') {
+    const fade = smoother(Math.min(1, p / 0.5))
+    return {
+      outStyle: { opacity: 1 - fade, zIndex: 22, pointerEvents: 'none' },
+      inStyle: { zIndex: 10, pointerEvents: 'none' },
     }
   }
   if (tr.kind === 'dive') {
@@ -95,20 +102,7 @@ export function transitionStyles(tr: FilmTransition): { outStyle: CSSProperties;
       inStyle: { opacity: p, zIndex: 21, pointerEvents: 'none' },
     }
   }
-  if (tr.kind === 'portal' && tr.to === 'signature') {
-    const hole = (smoother(Math.max(0, (p - 0.12) / 0.88)) * 78).toFixed(2)
-    const mask = `radial-gradient(circle at 50% 46%, transparent ${hole}%, #000 calc(${hole}% + 1.4%))`
-    return {
-      outStyle: {
-        zIndex: 24,
-        maskImage: mask,
-        WebkitMaskImage: mask,
-        pointerEvents: 'none',
-      },
-      inStyle: { zIndex: 10, pointerEvents: 'none' },
-    }
-  }
-  // Portal and card-zoom both reveal the next plate through a shrinking rounded window.
+  // Card-zoom reveals the next plate through a shrinking window while the dolly continues.
   const open = smoother(Math.max(0, (p - 0.08) / 0.92))
   const inset = ((1 - open) * 46).toFixed(2)
   const radius = ((1 - open) * 36 + 2).toFixed(1)
@@ -125,11 +119,4 @@ export function transitionStyles(tr: FilmTransition): { outStyle: CSSProperties;
       pointerEvents: 'none',
     },
   }
-}
-
-/** Screen Y, in percent, of the wash lip. Null when the wash is not the active transition. */
-export function washLipTopPct(tr: FilmTransition | null): number | null {
-  if (!tr || tr.kind !== 'wash') return null
-  const wipe = smoother(Math.max(0, (tr.p - 0.16) / 0.84))
-  return (1 - wipe) * 100
 }

@@ -117,9 +117,9 @@ export const GRADES = {
   },
   tower: {
     tone: 'aces',
-    exposure: 0.82,
-    contrast: 1.06,
-    saturation: 0.9,
+    exposure: 0.96,
+    contrast: 1.02,
+    saturation: 0.96,
     vignette: 0.12,
     grain: 0.018,
   },

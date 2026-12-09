@@ -12,7 +12,7 @@ import { Caption } from './overlay/Caption'
 import { Counter } from './overlay/Counter'
 import { Footer } from './overlay/Footer'
 import { SceneTransition } from './overlay/SceneTransition'
-import { activeTransition, transitionStyles, washLipTopPct } from './transitions'
+import { activeTransition, transitionStyles } from './transitions'
 import { SelectionBox } from './overlay/SelectionBox'
 import { ReportScene2D } from './scenes/00-report'
 import { TowerOverlay2D } from './scenes/01-tower'
@@ -441,15 +441,21 @@ export function Player({ story }: { story: StoryJSON }) {
             if (trans.to === id) return styles.inStyle
             return undefined
           }
-          const showTowerWorld =
-            masterTime >= 9.3 && masterTime < (trans?.kind === 'wash' ? 28.4 : 28)
-          const showOceanWorld = masterTime >= (reducedMotion ? 28 : 25) && masterTime < 63.45
+          const showTowerWorld = masterTime >= 9.3 && masterTime < (reducedMotion ? 28 : 26.2)
+          const showOceanWorld = masterTime >= (reducedMotion ? 28 : 25) && masterTime < 63.8
           const showSignatureWorld = masterTime >= (reducedMotion ? 96 : 94.5)
-          const lip = washLipTopPct(trans)
+          const sheet = trans?.kind === 'sheet'
+          const sheetOpen = sheet ? Math.min(1, Math.max(0, (trans.p - 0.28) / 0.72)) : 0
           return (
             <>
               {showOceanWorld && (
-                <div className="pointer-events-none absolute inset-0 z-10">
+                <div
+                  className="pointer-events-none absolute inset-0"
+                  style={{
+                    zIndex: sheet ? 28 : 10,
+                    opacity: sheet ? 1 - sheetOpen * sheetOpen * (3 - 2 * sheetOpen) : 1,
+                  }}
+                >
                   <Stage3D story={story} masterTimeRef={masterTimeRef} world="ocean" />
                 </div>
               )}
@@ -459,7 +465,7 @@ export function Player({ story }: { story: StoryJSON }) {
                 </div>
               )}
               {showTowerWorld && (
-                <div className="pointer-events-none absolute inset-0 z-[15]" style={trans?.kind === 'wash' ? styles?.outStyle : undefined}>
+                <div className="pointer-events-none absolute inset-0 z-[15]">
                   <Stage3D story={story} masterTimeRef={masterTimeRef} world="tower" />
                 </div>
               )}
@@ -502,17 +508,6 @@ export function Player({ story }: { story: StoryJSON }) {
                 <div className="absolute inset-0" style={plate('swarm')}>
                   <SwarmScene2D story={story} />
                 </div>
-              )}
-              {lip !== null && (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 z-30 h-8"
-                  style={{
-                    top: `${lip}%`,
-                    background:
-                      'linear-gradient(to bottom, rgba(186, 230, 224, 0), rgba(232, 248, 244, 0.92) 45%, rgba(8, 40, 46, 0))',
-                  }}
-                />
               )}
             </>
           )

@@ -116,6 +116,7 @@ uniform float uTime;
 uniform vec3 uSunDir;
 uniform vec3 uCamPos;
 uniform vec2 uBoatXZ;
+uniform vec2 uWakeDir;
 uniform float uHullR;
 uniform sampler2D uNormalMap;
 
@@ -157,7 +158,7 @@ vec3 evalSkyRefl(vec3 dir, vec3 sDir) {
   float sunAlign = max(dot(dir, sDir), 0.0);
   vec3 sky = mix(vec3(0.16, 0.18, 0.20), vec3(0.040, 0.052, 0.070), smoothstep(0.0, 0.12, h));
   sky = mix(sky, vec3(0.012, 0.018, 0.032), smoothstep(0.06, 0.46, h));
-  vec2 cuv = dir.xz * vec2(3.2, 3.8);
+  vec2 cuv = vec2(dir.x * 2.4 + dir.z * 0.4, dir.z * 1.5 + dir.y * 3.1);
   float c1 = fbmO(cuv + vec2(uTime * 0.01, 0.2));
   float dens = smoothstep(0.52, 0.84, c1) * smoothstep(0.02, 0.12, dir.y);
   sky = mix(sky, vec3(0.05, 0.06, 0.075), dens * 0.65);
@@ -208,12 +209,22 @@ void main() {
     col = mix(col, vec3(0.78, 0.86, 0.84), foam * 0.72);
   }
 
-  // Foam meniscus where the hull meets the water.
+  // Broken foam only on the waterline, plus a short wake behind the hull.
   if (uHullR > 0.05) {
-    float bd = length(vWorldPos.xz - uBoatXZ);
-    float ring = smoothstep(uHullR + 0.14, uHullR + 0.01, bd) * smoothstep(uHullR - 0.03, uHullR + 0.0, bd);
-    float chatter = 0.7 + 0.3 * sin(bd * 52.0 + uTime * 2.6);
-    col = mix(col, vec3(0.78, 0.86, 0.84), clamp(ring * chatter, 0.0, 1.0) * 0.55);
+    vec2 rel = vWorldPos.xz - uBoatXZ;
+    float bd = length(rel);
+    float band = smoothstep(uHullR - 0.02, uHullR + 0.04, bd) * smoothstep(uHullR + 0.7, uHullR + 0.02, bd);
+    float bits = fbmO(rel * 7.5 + vec2(uTime * 0.22, -uTime * 0.08));
+    float broken = smoothstep(0.42, 0.78, bits);
+    float falloff = exp(-max(bd - uHullR, 0.0) * 4.4);
+    float foamA = band * broken * falloff;
+    vec2 side = vec2(-uWakeDir.y, uWakeDir.x);
+    float along = dot(rel, uWakeDir);
+    float across = abs(dot(rel, side));
+    float wake = smoothstep(0.02, 0.28, along) * smoothstep(2.6, 0.35, along) * smoothstep(0.62, 0.04, across);
+    float wakeN = 0.45 + 0.55 * fbmO(rel * 2.1 - uWakeDir * uTime * 0.18);
+    foamA = max(foamA, wake * wakeN * 0.22);
+    col = mix(col, vec3(0.84, 0.90, 0.88), clamp(foamA, 0.0, 1.0));
   }
 
   float dist = length(uCamPos - vWorldPos);
