@@ -41,41 +41,44 @@ float fbm(vec2 p) {
 }
 
 void main() {
-  // Storm ceiling compressed into the low elevations the boat camera actually sees.
-  // Values are LINEAR. Only the sun disc is HDR enough to bloom.
+  // Cool blue-grey storm. Clouds are sampled in angular space so the horizon
+  // does not stretch into a torn horizontal band. Values are LINEAR.
   vec3 dir = normalize(vWorldDir);
   vec3 sDir = normalize(uSunDir);
-  float h = max(dir.y, 0.0);
+  float h = dir.y;
   float sunAlign = max(dot(dir, sDir), 0.0);
 
-  vec3 cHorizon = vec3(0.14, 0.11, 0.07);
-  vec3 cLow     = vec3(0.022, 0.026, 0.038);
-  vec3 cZenith  = vec3(0.004, 0.006, 0.012);
-  vec3 sky = mix(cHorizon, cLow, smoothstep(0.0, 0.012, h));
-  sky = mix(sky, cZenith, smoothstep(0.006, 0.16, h));
+  vec3 belowCol = vec3(0.006, 0.032, 0.034);
+  vec3 cHorizon = vec3(0.20, 0.22, 0.24);
+  vec3 cLow     = vec3(0.045, 0.058, 0.078);
+  vec3 cZenith  = vec3(0.012, 0.018, 0.034);
+  float elev = max(h, 0.0);
+  vec3 sky = mix(cHorizon, cLow, smoothstep(0.0, 0.11, elev));
+  sky = mix(sky, cZenith, smoothstep(0.05, 0.48, elev));
 
-  float planeY = max(0.018, dir.y);
-  vec2 uv = dir.xz / planeY;
-  vec2 drift = vec2(uTime * 0.008, uTime * 0.003);
-  float c1 = fbm(uv * vec2(0.42, 1.35) + drift);
-  float c2 = fbm(uv * vec2(1.05, 2.4) - drift * 1.6 + 7.3);
-  float dens = smoothstep(0.18, 0.62, c1 * 0.72 + c2 * 0.42);
-  dens *= smoothstep(-0.02, 0.012, dir.y);
-  float rim = pow(sunAlign, 4.0) * smoothstep(0.2, 0.62, c2);
-  vec3 cloudDark = vec3(0.012, 0.015, 0.024);
-  vec3 cloudLit  = vec3(0.26, 0.24, 0.22);
-  vec3 cloudCol = mix(cloudDark, cloudLit, clamp(rim * 1.35 + pow(sunAlign, 22.0) * 0.85, 0.0, 1.0));
-  sky = mix(sky, cloudCol, dens * 0.97);
+  // Warmth stays in a small disc around the low sun.
+  float sunBand = pow(sunAlign, 14.0) * smoothstep(0.12, 0.0, elev);
+  sky = mix(sky, vec3(0.55, 0.46, 0.32), sunBand * 0.38);
 
-  // Tight warm corona. A wide pow-8 glow was washing the whole sky beige through bloom.
-  sky += vec3(0.85, 0.48, 0.18) * pow(sunAlign, 14.0) * 0.16;
-  sky += vec3(1.25, 0.95, 0.55) * pow(sunAlign, 220.0) * 1.6;
-  float disc = smoothstep(0.9988, 0.99945, sunAlign);
-  sky = mix(sky, vec3(14.0, 12.2, 8.4), disc);
+  vec2 cuv = dir.xz * vec2(3.4, 4.0);
+  vec2 drift = vec2(uTime * 0.012, uTime * 0.004);
+  float c1 = fbm(cuv + drift);
+  float c2 = fbm(cuv * 2.2 - drift * 1.7 + 5.1);
+  float dens = smoothstep(0.50, 0.84, c1 * 0.62 + c2 * 0.48);
+  dens *= smoothstep(0.0, 0.09, h);
+  dens *= smoothstep(0.78, 0.30, h);
+  float rim = pow(sunAlign, 8.0);
+  vec3 cloudDark = vec3(0.03, 0.036, 0.048);
+  vec3 cloudLit = vec3(0.55, 0.58, 0.62);
+  vec3 cloudCol = mix(cloudDark, cloudLit, clamp(rim * 1.1, 0.0, 1.0));
+  sky = mix(sky, cloudCol, dens * 0.92);
 
-  if (dir.y < 0.0) {
-    sky = mix(vec3(0.010, 0.040, 0.046), vec3(0.003, 0.016, 0.022), clamp(-dir.y * 8.0, 0.0, 1.0));
-  }
+  sky += vec3(1.15, 0.95, 0.62) * pow(sunAlign, 90.0) * 1.15;
+  float disc = smoothstep(0.9986, 0.9995, sunAlign);
+  sky = mix(sky, vec3(16.0, 14.5, 11.0), disc);
+
+  float above = smoothstep(-0.02, 0.055, h);
+  sky = mix(belowCol, sky, above);
   gl_FragColor = vec4(sky, 1.0);
 }
 `

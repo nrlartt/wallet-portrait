@@ -9,6 +9,7 @@ import { TextCursor } from '../../overlay/TextCursor'
 import { FilmGrade, GRADES } from '../../post/FilmGrade'
 import { GRADIENT_SKY_FRAGMENT, GRADIENT_SKY_VERTEX } from '../../shaders/gradientSky.glsl'
 import { useFilmStore } from '../../store'
+import { useSceneLocal } from '../../useSceneLocal'
 import { mapReportData } from './mapping'
 import { drawReportSlide2, getSlide2Dimensions, resolveCssFontFamily } from './slideCanvas'
 import { evalReportPhase } from './timeline'
@@ -28,7 +29,7 @@ export function ReportScene2D({
   story: StoryJSON
   masterTimeRef: React.MutableRefObject<number>
 }) {
-  const localTime = useFilmStore(s => s.sceneLocalTime)
+  const localTime = useSceneLocal('report')
   const sceneId = useFilmStore(s => s.sceneId)
   const aspect = useFilmStore(s => s.aspect)
   const reducedMotion = useFilmStore(s => s.reducedMotion)

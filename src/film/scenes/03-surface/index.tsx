@@ -5,6 +5,7 @@ import { COLORS } from '@/src/config/constants'
 import type { StoryJSON } from '@/src/story/types'
 import { k, out3 } from '../../ease'
 import { useFilmStore } from '../../store'
+import { useSceneLocal } from '../../useSceneLocal'
 import { oceanHudLatest, subscribeOceanHud, type OceanHudSnapshot } from '../OceanWorld'
 import { mapSurfaceData } from './mapping'
 
@@ -19,7 +20,7 @@ function clipLabel(value: string, max: number): string {
  * 3 px cyan meniscus line near 38% from top, and <= 5 boxless Geist Mono 14 px labels.
  */
 export function SurfaceOverlay2D({ story }: { story: StoryJSON }) {
-  const localTime = useFilmStore(s => s.sceneLocalTime)
+  const localTime = useSceneLocal('surface')
   const aspect = useFilmStore(s => s.aspect)
   const reducedMotion = useFilmStore(s => s.reducedMotion)
 

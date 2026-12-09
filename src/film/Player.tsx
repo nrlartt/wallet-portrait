@@ -1,7 +1,7 @@
 'use client'
 
 import dynamic from 'next/dynamic'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { COLORS } from '@/src/config/constants'
 import type { SceneId, StoryJSON } from '@/src/story/types'
 import { EndScreen } from '@/src/ui/EndScreen'
@@ -12,6 +12,7 @@ import { Caption } from './overlay/Caption'
 import { Counter } from './overlay/Counter'
 import { Footer } from './overlay/Footer'
 import { SceneTransition } from './overlay/SceneTransition'
+import { activeTransition, transitionStyles, washLipTopPct } from './transitions'
 import { SelectionBox } from './overlay/SelectionBox'
 import { ReportScene2D } from './scenes/00-report'
 import { TowerOverlay2D } from './scenes/01-tower'
@@ -428,18 +429,94 @@ export function Player({ story }: { story: StoryJSON }) {
           }
         }}
       >
-        {/* Scene 2D layers & M3 Overlays */}
-        {sceneId === 'report' && <ReportScene2D story={story} masterTimeRef={masterTimeRef} />}
-        {sceneId === 'tower' && <TowerOverlay2D story={story} />}
-        {sceneId === 'boat' && <BoatOverlay2D story={story} />}
-        {sceneId === 'surface' && <SurfaceOverlay2D story={story} />}
-        {sceneId === 'deep' && <DeepOverlay2D story={story} />}
-        {sceneId === 'gauge' && <GaugeScene2D story={story} />}
-        {sceneId === 'gears' && <GearsScene2D story={story} />}
-        {sceneId === 'swarm' && <SwarmScene2D story={story} />}
-
-        {/* Single persistent WebGL <Canvas> */}
-        <Stage3D story={story} masterTimeRef={masterTimeRef} />
+        {/* Scene plates. Incoming and outgoing stay mounted across each boundary. */}
+        {(() => {
+          const trans = activeTransition(masterTime, reducedMotion)
+          const styles = trans ? transitionStyles(trans) : null
+          const show = (id: SceneId) =>
+            trans ? trans.from === id || trans.to === id : sceneId === id
+          const plate = (id: SceneId): CSSProperties | undefined => {
+            if (!trans || !styles) return undefined
+            if (trans.from === id) return styles.outStyle
+            if (trans.to === id) return styles.inStyle
+            return undefined
+          }
+          const showTowerWorld =
+            masterTime >= 9.3 && masterTime < (trans?.kind === 'wash' ? 28.4 : 28)
+          const showOceanWorld = masterTime >= (reducedMotion ? 28 : 25) && masterTime < 63.45
+          const showSignatureWorld = masterTime >= (reducedMotion ? 96 : 94.5)
+          const lip = washLipTopPct(trans)
+          return (
+            <>
+              {showOceanWorld && (
+                <div className="pointer-events-none absolute inset-0 z-10">
+                  <Stage3D story={story} masterTimeRef={masterTimeRef} world="ocean" />
+                </div>
+              )}
+              {showSignatureWorld && (
+                <div className="pointer-events-none absolute inset-0 z-10">
+                  <Stage3D story={story} masterTimeRef={masterTimeRef} world="signature" />
+                </div>
+              )}
+              {showTowerWorld && (
+                <div className="pointer-events-none absolute inset-0 z-[15]" style={trans?.kind === 'wash' ? styles?.outStyle : undefined}>
+                  <Stage3D story={story} masterTimeRef={masterTimeRef} world="tower" />
+                </div>
+              )}
+              {show('report') && (
+                <div className="absolute inset-0" style={plate('report')}>
+                  <ReportScene2D story={story} masterTimeRef={masterTimeRef} />
+                </div>
+              )}
+              {show('tower') && (
+                <div className="absolute inset-0" style={plate('tower')}>
+                  <TowerOverlay2D story={story} />
+                </div>
+              )}
+              {show('boat') && (
+                <div className="absolute inset-0" style={plate('boat')}>
+                  <BoatOverlay2D story={story} />
+                </div>
+              )}
+              {show('surface') && (
+                <div className="absolute inset-0" style={plate('surface')}>
+                  <SurfaceOverlay2D story={story} />
+                </div>
+              )}
+              {show('deep') && (
+                <div className="absolute inset-0" style={plate('deep')}>
+                  <DeepOverlay2D story={story} />
+                </div>
+              )}
+              {show('gauge') && (
+                <div className="absolute inset-0" style={plate('gauge')}>
+                  <GaugeScene2D story={story} />
+                </div>
+              )}
+              {show('gears') && (
+                <div className="absolute inset-0" style={plate('gears')}>
+                  <GearsScene2D story={story} />
+                </div>
+              )}
+              {show('swarm') && (
+                <div className="absolute inset-0" style={plate('swarm')}>
+                  <SwarmScene2D story={story} />
+                </div>
+              )}
+              {lip !== null && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 z-30 h-8"
+                  style={{
+                    top: `${lip}%`,
+                    background:
+                      'linear-gradient(to bottom, rgba(186, 230, 224, 0), rgba(232, 248, 244, 0.92) 45%, rgba(8, 40, 46, 0))',
+                  }}
+                />
+              )}
+            </>
+          )
+        })()}
 
         {/* Director Match-Cut Transitions */}
         <SceneTransition />

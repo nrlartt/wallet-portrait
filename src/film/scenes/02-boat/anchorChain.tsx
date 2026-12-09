@@ -23,11 +23,11 @@ export function AnchorChain({
   const anchorGroupRef = useRef<THREE.Group>(null)
   const dummyRef = useRef(new THREE.Object3D())
 
-  const torusGeo = useMemo(() => new THREE.TorusGeometry(0.105, 0.028, 8, 18), [])
+  const torusGeo = useMemo(() => new THREE.TorusGeometry(0.062, 0.016, 6, 12), [])
   const chainMat = useMemo(
     () =>
       new THREE.MeshStandardMaterial({
-        color: '#133C42',
+        color: '#6A7C82',
         roughness: 0.42,
         metalness: 0.62,
       }),
@@ -47,7 +47,7 @@ export function AnchorChain({
     if (!mesh) return
 
     const t = reducedMotion ? 0 : masterTimeRef.current
-    const topY = -0.05
+    const topY = -0.42
     const bottomY = -5.85
     const dummy = dummyRef.current
 

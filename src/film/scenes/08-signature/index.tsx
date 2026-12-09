@@ -1,6 +1,5 @@
 'use client'
 
-import { MeshReflectorMaterial } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import { Bloom, EffectComposer } from '@react-three/postprocessing'
 import { useEffect, useMemo, useRef } from 'react'
@@ -105,10 +104,6 @@ export function SignatureScene3D({
       slideMatRef.current.map = tex
       slideMatRef.current.needsUpdate = true
     }
-    if (reflectionMatRef.current) {
-      reflectionMatRef.current.map = tex
-      reflectionMatRef.current.needsUpdate = true
-    }
 
     return () => {
       tex.dispose()
@@ -125,12 +120,22 @@ export function SignatureScene3D({
   const lookTargetRef = useRef(new THREE.Vector3(0.15, 0.62, 0))
   const lastDrawKeyRef = useRef('')
   const lastBoxKeyRef = useRef('')
+  const reflection = useMemo(() => {
+    if (typeof document === 'undefined') return null
+    const c = document.createElement('canvas')
+    c.width = 768
+    c.height = 512
+    const tex = new THREE.CanvasTexture(c)
+    tex.colorSpace = THREE.SRGBColorSpace
+    return { canvas: c, tex }
+  }, [])
 
   // Slide fills roughly half the frame at the start and most of it by the dolly-in.
   const slideDims = useMemo(() => {
-    if (aspect === '9:16') return { w: 1.35, h: 2.15, x: 0.05, y: 1.25, rotY: -0.12 }
-    if (aspect === '1:1') return { w: 1.85, h: 1.55, x: 0.12, y: 0.95, rotY: -0.16 }
-    return { w: 2.35, h: 1.32, x: 0.18, y: 0.92, rotY: -0.16 }
+    // Bottom edge sits on the floor so the mirror reads as a contact reflection.
+    if (aspect === '9:16') return { w: 0.92, h: 1.64, x: 0, y: 0.835, rotY: -0.06 }
+    if (aspect === '1:1') return { w: 1.85, h: 1.55, x: 0.12, y: 0.795, rotY: -0.16 }
+    return { w: 2.35, h: 1.32, x: 0.18, y: 0.68, rotY: -0.16 }
   }, [aspect])
 
   useFrame(({ camera, clock }) => {
@@ -141,17 +146,18 @@ export function SignatureScene3D({
     // Wide enough to keep the whole plate, the floor smear and the hills in frame.
     const camK = smoother(localTime / 12)
     const ar = aspectToNumber(aspect)
-    const zMul = ar < 0.7 ? 1.22 : ar < 1.1 ? 1.1 : 1.0
+    const portrait = ar < 0.7
+    const zMul = portrait ? 1 : ar < 1.1 ? 1.1 : 1.0
     cam.position.set(
-      lerp(ar < 0.7 ? -0.45 : -1.25, ar < 0.7 ? -0.2 : -0.72, camK),
-      lerp(0.72, 0.8, camK),
-      lerp(5.6, 4.05, camK) * zMul,
+      lerp(portrait ? -0.12 : -1.05, portrait ? 0.02 : -0.55, camK),
+      lerp(portrait ? 1.05 : 0.52, portrait ? 1.12 : 0.6, camK),
+      lerp(portrait ? 6.8 : 5.8, portrait ? 5.6 : 4.2, camK) * zMul,
     )
     if (cam instanceof THREE.PerspectiveCamera) {
-      cam.fov = ar < 0.7 ? 40 : 34
+      cam.fov = portrait ? 36 : 34
       cam.updateProjectionMatrix()
     }
-    lookTargetRef.current.set(slideDims.x * 0.45, slideDims.y * 0.62, 0)
+    lookTargetRef.current.set(slideDims.x * 0.45, portrait ? 0.72 : slideDims.y * 0.35, portrait ? 0.4 : 0.15)
     cam.lookAt(lookTargetRef.current)
     applyCameraLife(cam, clock.getElapsedTime(), reducedMotion)
 
@@ -164,8 +170,8 @@ export function SignatureScene3D({
     const canvas = slideCanvasRef.current
     const tex = slideTexRef.current
     const fonts = fontsRef.current
-    if (tex && reflectionMatRef.current && reflectionMatRef.current.map !== tex) {
-      reflectionMatRef.current.map = tex
+    if (reflection && reflectionMatRef.current && reflectionMatRef.current.map !== reflection.tex) {
+      reflectionMatRef.current.map = reflection.tex
       reflectionMatRef.current.needsUpdate = true
     }
     if (canvas && tex && fonts) {
@@ -188,6 +194,54 @@ export function SignatureScene3D({
           monoFamily: fonts.mono,
         })
         tex.needsUpdate = true
+        const mirror = reflection
+        if (mirror) {
+          const ctx = mirror.canvas.getContext('2d')
+          if (ctx) {
+            const w = mirror.canvas.width
+            const h = mirror.canvas.height
+            ctx.clearRect(0, 0, w, h)
+            ctx.save()
+            // Flip so the slide's bottom edge sits against the card, then smear it into streaks.
+            ctx.filter = 'blur(4px)'
+            ctx.translate(0, h * 0.7)
+            ctx.scale(1, -1)
+            ctx.globalAlpha = 0.88
+            ctx.drawImage(canvas, 0, 0, w, h * 0.7)
+            ctx.restore()
+            ctx.save()
+            ctx.filter = 'blur(9px)'
+            for (let i = 1; i <= 6; i++) {
+              ctx.globalAlpha = 0.14 * (1 - i / 7)
+              ctx.translate(0, h * 0.7)
+              ctx.scale(1, -1)
+              ctx.drawImage(canvas, 0, i * (h / 16), w, h * 0.7)
+              ctx.setTransform(1, 0, 0, 1, 0, 0)
+            }
+            ctx.restore()
+            ctx.globalAlpha = 1
+            ctx.globalCompositeOperation = 'source-atop'
+            ctx.fillStyle = 'rgba(70, 78, 86, 0.22)'
+            ctx.fillRect(0, 0, w, h)
+            ctx.globalCompositeOperation = 'destination-in'
+            const fade = ctx.createLinearGradient(0, 0, 0, h)
+            fade.addColorStop(0, 'rgba(0,0,0,0.9)')
+            fade.addColorStop(0.35, 'rgba(0,0,0,0.62)')
+            fade.addColorStop(0.72, 'rgba(0,0,0,0.24)')
+            fade.addColorStop(1, 'rgba(0,0,0,0)')
+            ctx.fillStyle = fade
+            ctx.fillRect(0, 0, w, h)
+            const sides = ctx.createLinearGradient(0, 0, w, 0)
+            sides.addColorStop(0, 'rgba(0,0,0,0)')
+            sides.addColorStop(0.08, 'rgba(0,0,0,1)')
+            sides.addColorStop(0.92, 'rgba(0,0,0,1)')
+            sides.addColorStop(1, 'rgba(0,0,0,0)')
+            ctx.fillStyle = sides
+            ctx.fillRect(0, 0, w, h)
+            ctx.globalCompositeOperation = 'source-over'
+            mirror.tex.needsUpdate = true
+          }
+        }
       }
     }
   })
@@ -195,7 +249,7 @@ export function SignatureScene3D({
   return (
     <>
       <color attach="background" args={['#0B0D0E']} />
-      <fogExp2 attach="fog" args={['#2A2C2C', 0.045]} />
+      <fogExp2 attach="fog" args={['#1A1E22', 0.02]} />
 
       {/* Ultra-minimal ambient so the glowing slide RectAreaLight rules the mirror reflection */}
       <ambientLight intensity={0.08} color="#DCE4EC" />
@@ -219,26 +273,9 @@ export function SignatureScene3D({
         <meshBasicMaterial color="#0C0E12" side={THREE.DoubleSide} />
       </mesh>
 
-      {/* Blurred mirror obsidian floor */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]}>
         <planeGeometry args={[120, 120]} />
-        {gpuTier === 'low' ? (
-          <meshStandardMaterial color="#0E0E0E" roughness={0.22} metalness={0.75} />
-        ) : (
-          <MeshReflectorMaterial
-            blur={[600, 140]}
-            resolution={gpuTier === 'high' ? 1024 : 512}
-            mixBlur={1.35}
-            mixStrength={3.4}
-            roughness={0.28}
-            depthScale={0.5}
-            minDepthThreshold={0.4}
-            maxDepthThreshold={1.4}
-            color="#161616"
-            metalness={0.55}
-            mirror={0.92}
-          />
-        )}
+        <meshStandardMaterial color="#101216" roughness={0.72} metalness={0.18} />
       </mesh>
 
       {/* Emissive glowing slide standing right-of-centre */}
@@ -257,17 +294,24 @@ export function SignatureScene3D({
         </mesh>
       </group>
 
-      {/* Floor smear in front of the plate. A vertical mirror sits under the floor and never shows. */}
-      <mesh position={[slideDims.x, 0.012, 0.85]} rotation={[-Math.PI / 2, 0, slideDims.rotY]} renderOrder={3}>
-        <planeGeometry args={[slideDims.w * 0.92, slideDims.h * 0.7]} />
+      {/* Floor mirror: a blurred smear lying on the ground, sharpest where it meets the slide. */}
+      <group position={[slideDims.x, 0.02, 0]} rotation={[0, slideDims.rotY, 0]}>
+      <mesh
+        position={[0, 0, slideDims.h * 0.78]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        renderOrder={4}
+      >
+        <planeGeometry args={[slideDims.w * 1.5, slideDims.h * 1.72]} />
         <meshBasicMaterial
           ref={reflectionMatRef}
           transparent
-          opacity={0.28}
-          color="#B7C0CA"
+          opacity={1}
           depthWrite={false}
+          toneMapped={false}
+          side={THREE.DoubleSide}
         />
       </mesh>
+      </group>
 
       <EffectComposer multisampling={0}>
         <Bloom

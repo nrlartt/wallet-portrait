@@ -4,6 +4,7 @@ import { useEffect, useMemo } from 'react'
 import type { StoryJSON } from '@/src/story/types'
 import { smoother } from '../../ease'
 import { type AspectRatio, useFilmStore } from '../../store'
+import { useSceneLocal } from '../../useSceneLocal'
 import { SCENES } from '../../timeline'
 import { getPaperGrainDataUrl, PRINT_PALETTE } from '../../utils/paperGrain'
 import { solveThreeSegmentArm } from './ikArm'
@@ -148,7 +149,7 @@ const TILE_PALETTE = [
 
 export function SwarmScene2D({ story }: { story: StoryJSON }) {
   const aspect = useFilmStore(s => s.aspect)
-  const localT = useFilmStore(s => s.sceneLocalTime)
+  const localT = useSceneLocal('swarm')
   const masterTime = useFilmStore(s => s.masterTime)
   const reducedMotion = useFilmStore(s => s.reducedMotion)
   const setSelectionBox = useFilmStore(s => s.setSelectionBox)
@@ -228,9 +229,6 @@ export function SwarmScene2D({ story }: { story: StoryJSON }) {
     : smoother((localT - (SWARM_SCENE.duration - 2.2)) / 2.2)
   const exitCardScale = 1 + exitP * 1.15
   const exitCardLiftY = -exitP * 40
-  const fadeDarkAlpha = reducedMotion
-    ? 0
-    : smoother((localT - (SWARM_SCENE.duration - 1.1)) / 1.05)
 
   const tMotion = reducedMotion ? 0 : masterTime
   const segIndex = Math.floor(localT / 2.2)
@@ -527,17 +525,6 @@ export function SwarmScene2D({ story }: { story: StoryJSON }) {
           )}
         </g>
 
-        {/* Crossfade into #signature obsidian #0B0D0E stage */}
-        {fadeDarkAlpha > 0 && (
-          <rect
-            x={0}
-            y={0}
-            width={layout.vw}
-            height={layout.vh}
-            fill="#0B0D0E"
-            opacity={fadeDarkAlpha}
-          />
-        )}
       </svg>
 
       {grainUrl && (

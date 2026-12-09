@@ -11,6 +11,7 @@ import { applyCameraLife, clamp, lerp, smoother } from '../../ease'
 import { FilmGrade, GRADES } from '../../post/FilmGrade'
 import { GRADIENT_SKY_FRAGMENT, GRADIENT_SKY_VERTEX } from '../../shaders/gradientSky.glsl'
 import { useFilmStore } from '../../store'
+import { useSceneLocal } from '../../useSceneLocal'
 import { SCENES } from '../../timeline'
 import { clamp01 } from '../../utils/color'
 import { drawAgendaChartSlide, resolveCssFontFamily } from '../00-report/slideCanvas'
@@ -178,8 +179,8 @@ export function TowerScene3D({
 
   // Sky uniforms held cleanly via state so useFrame never mutates a useMemo output
   const [skyUniforms] = useState(() => ({
-    uZenithColor: { value: new THREE.Color('#2F6EBE') },
-    uHorizonColor: { value: new THREE.Color('#F3D2AE') },
+    uZenithColor: { value: new THREE.Color('#6FA4D4') },
+    uHorizonColor: { value: new THREE.Color('#C9D7E4') },
   }))
 
   // Reusable camera look target & scratch Box3 (zero per-frame allocations)
@@ -264,12 +265,12 @@ export function TowerScene3D({
     const baseY = 1.15
     for (let i = 0; i < 18; i++) {
       const angle = (i / 18) * Math.PI * 2 + seeds[i % 3] * 1.1
-      const radius = 7.5 + (i % 5) * 2.4
-      const y = baseY + ((i % 5) - 2) * 0.28
+      const radius = 16 + (i % 5) * 3.2
+      const y = 4.2 + ((i % 5) - 2) * 0.45
       items.push({
-        pos: [Math.cos(angle) * radius, y, Math.sin(angle) * radius - 4.5],
-        scale: 6.2 + (i % 3) * 2.4,
-        opacity: 0.42 + (i % 3) * 0.12,
+        pos: [Math.cos(angle) * radius, y, Math.sin(angle) * radius - 10],
+        scale: 9 + (i % 3) * 3.2,
+        opacity: 0.32 + (i % 3) * 0.08,
         speed: (i % 2 === 0 ? 1 : -1) * (0.04 + (i % 4) * 0.015),
       })
     }
@@ -280,42 +281,44 @@ export function TowerScene3D({
     const cam = camera as THREE.PerspectiveCamera
     const t = clamp(masterTimeRef.current - TOWER_SCENE.start, 0, TOWER_SCENE.duration)
     const aspectRatio = aspectToNumber(aspect)
-    const portraitZoom = aspectRatio < 0.7 ? 1.88 : aspectRatio < 1.1 ? 1.25 : 1.0
+    const portrait = aspectRatio < 0.7
+    const portraitZoom = portrait ? 1.34 : aspectRatio < 1.1 ? 1.12 : 1.0
     const H = mapped.heightMeters
+    const plateX = portrait ? 0 : 4.7
 
-    // 0..4.5s close on the chart plate, 4.5..9.5s pull back over the wet plain,
-    // 9.5..16s the plate grows into a page stack above the cloud sea.
-    let camX = 0.35
+    // 0..4.5s close on the chart plate, 4.5..9.5s pull left so the headline
+    // sits in open sky, 9.5..16s the plate grows into a page stack.
+    let camX = plateX - 1.2
     let camY = 1.15
     let camZ = 5.6
-    let lookX = 0.85
-    let lookY = 2.05
+    let lookX = plateX
+    let lookY = 1.7
     let fov = 30
 
     if (t < 4.5) {
       const k0 = smoother(t / 4.5)
-      camX = lerp(1.7, 0.4, k0)
-      camY = lerp(1.25, 1.4, k0)
-      camZ = lerp(4.6, 6.4, k0) * portraitZoom
-      lookX = lerp(2.15, 2.2, k0)
-      lookY = lerp(1.85, 1.75, k0)
-      fov = lerp(30, 33, k0)
+      camX = portrait ? plateX : lerp(plateX - 0.4, plateX - 1.6, k0)
+      camY = lerp(portrait ? 1.85 : 1.35, portrait ? 1.95 : 1.5, k0)
+      camZ = lerp(portrait ? 8.2 : 5.2, portrait ? 9.0 : 6.8, k0) * portraitZoom
+      lookX = plateX
+      lookY = lerp(portrait ? 1.85 : 1.7, portrait ? 1.8 : 1.55, k0)
+      fov = lerp(portrait ? 32 : 28, portrait ? 34 : 32, k0)
     } else if (t < 9.5) {
       const k1 = smoother((t - 4.5) / 5.0)
-      camX = lerp(0.2, -3.6, k1)
-      camY = lerp(1.4, 1.85, k1)
-      camZ = lerp(6.4, 10.4, k1) * portraitZoom
-      lookX = lerp(2.6, 3.4, k1)
-      lookY = lerp(1.75, 1.65, k1)
-      fov = lerp(33, 36, k1)
+      camX = lerp(portrait ? plateX : plateX - 1.6, portrait ? plateX : -3.4, k1)
+      camY = lerp(portrait ? 1.95 : 1.5, portrait ? 2.15 : 1.9, k1)
+      camZ = lerp(portrait ? 9.0 : 6.8, portrait ? 10.2 : 11.2, k1) * portraitZoom
+      lookX = portrait ? plateX : lerp(plateX, plateX + 0.35, k1)
+      lookY = lerp(portrait ? 1.8 : 1.55, portrait ? 1.75 : 1.45, k1)
+      fov = lerp(portrait ? 34 : 32, portrait ? 36 : 36, k1)
     } else {
       const k2 = smoother((t - 9.5) / 6.5)
-      camX = lerp(-2.4, 0.8, k2)
-      camY = lerp(1.7, H * 0.55 + 1.2, k2)
-      camZ = lerp(9.6, 8.2, k2) * portraitZoom
-      lookX = lerp(2.35, 2.1, k2)
-      lookY = lerp(1.65, H * 0.42 + 1.8, k2)
-      fov = lerp(36, 42, k2)
+      camX = lerp(portrait ? plateX : -2.2, portrait ? plateX : 0.4, k2)
+      camY = lerp(portrait ? 2.1 : 1.7, H * 0.42 + (portrait ? 1.8 : 1.4), k2)
+      camZ = lerp(portrait ? 10.0 : 10.2, portrait ? 10.6 : 8.6, k2) * portraitZoom
+      lookX = portrait ? plateX : lerp(plateX - 0.4, plateX - 1.2, k2)
+      lookY = lerp(portrait ? 1.75 : 1.5, H * 0.38 + (portrait ? 1.7 : 1.6), k2)
+      fov = lerp(portrait ? 36 : 36, portrait ? 40 : 42, k2)
     }
 
     const stackK = smoother(clamp((t - 9.0) / 6.0, 0, 1))
@@ -390,7 +393,7 @@ export function TowerScene3D({
 
   return (
     <>
-      <fog attach="fog" args={['#E7D3BE', 70, 220]} />
+      <fog attach="fog" args={['#7E92A6', 90, 240]} />
 
       {/* Sky dome: zenith #2F6BAD -> horizon #BECAD5 */}
       <mesh geometry={skyGeo}>
@@ -404,34 +407,36 @@ export function TowerScene3D({
       </mesh>
 
       {/* Sunrise illumination */}
-      <ambientLight intensity={0.28} color="#DCE7F3" />
-      <hemisphereLight args={['#B9D3EE', '#8A8178', 0.34]} />
+      <ambientLight intensity={0.22} color="#C5D6E8" />
+      <hemisphereLight args={['#8FB4D6', '#4A433C', 0.28]} />
       <directionalLight
         ref={dirLightRef}
         position={[7, mapped.heightMeters + 6, 8]}
-        intensity={2.1}
-        color="#FFF0D6"
+        intensity={0.72}
+        color="#F7F1E6"
         castShadow={gpuTier !== 'low'}
         shadow-mapSize={[1024, 1024]}
       />
 
-      {/* Wet reflective sunrise ground */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
-        <planeGeometry args={[90, 90]} />
-        {/* A real mirror pass was blowing the plain out to white on the film grade.
-            A wet stone material keeps the sunrise ground readable. */}
-        <meshStandardMaterial color="#C4B5A4" roughness={0.32} metalness={0.28} />
+      {/* Unlit salt flat. Standard lighting was clipping this plane to white under the grade. */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]}>
+        <planeGeometry args={[240, 240]} />
+        <shaderMaterial
+          toneMapped={false}
+          vertexShader={`varying vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`}
+          fragmentShader={`varying vec3 vW; void main(){ vec3 V=normalize(cameraPosition-vW); float f=pow(1.0-clamp(V.y,0.0,1.0),2.2); vec3 salt=vec3(0.10,0.145,0.17); vec3 sheen=vec3(0.52,0.60,0.66); gl_FragColor=vec4(mix(salt,sheen,f*0.7),1.0); }`}
+        />
       </mesh>
 
       {/* Large chart plate — the same curve, standing on the wet plain like the reference. */}
       {baseSlideTex && (
-        <group ref={heroGroupRef} position={[3.15, 1.78, 0]}>
+        <group ref={heroGroupRef} position={[aspect === '9:16' ? 0 : 4.7, aspect === '9:16' ? 1.7 : 1.42, 0]}>
           <mesh position={[0, 0, -0.03]} castShadow>
-            <boxGeometry args={[6.05, 3.46, 0.06]} />
+            <boxGeometry args={[aspect === '9:16' ? 2.55 : 5.55, aspect === '9:16' ? 3.28 : 3.12, 0.06]} />
             <meshStandardMaterial color="#E4DDD2" roughness={0.72} metalness={0.02} />
           </mesh>
           <mesh position={[0, 0, 0.02]}>
-            <planeGeometry args={[5.9, 3.32]} />
+            <planeGeometry args={[aspect === '9:16' ? 2.4 : 5.35, aspect === '9:16' ? 3.12 : 2.96]} />
             <meshBasicMaterial map={baseSlideTex} toneMapped={false} />
           </mesh>
         </group>
@@ -446,7 +451,7 @@ export function TowerScene3D({
       </group>
 
       {/* Page stack grows out of the top of the chart after the pullback. */}
-      <group ref={stackGroupRef} position={[3.15, 3.5, -0.4]} visible={false}>
+      <group ref={stackGroupRef} position={[aspect === '9:16' ? 0.05 : 4.7, aspect === '9:16' ? 3.4 : 3.15, -0.4]} visible={false}>
         {pages.map((p, idx) => {
           const isTop = idx === pages.length - 1
           const edgeTex = labelTextures[p.labelSlot]
@@ -475,7 +480,7 @@ export function TowerScene3D({
 
       {/* Glowing crimson 3D curve climbing the stack once the pages have risen. */}
       {curveResources && (
-        <group ref={curveGroupRef} position={[0.4, 3.5, -0.15]} visible={false}>
+        <group ref={curveGroupRef} position={[aspect === '9:16' ? -0.15 : 4.15, 0, 0.2]} visible={false}>
           <mesh ref={tubeRef} geometry={curveResources.geo}>
             <meshStandardMaterial
               color="#E5372A"
@@ -516,7 +521,7 @@ export function TowerScene3D({
 
       <EffectComposer multisampling={0}>
         <Bloom
-          intensity={gpuTier === 'low' ? 0 : 0.38}
+          intensity={gpuTier === 'low' ? 0 : 0.08}
           luminanceThreshold={1.1}
           luminanceSmoothing={0.25}
           mipmapBlur
@@ -532,7 +537,7 @@ export function TowerScene3D({
  * with zero blurred cards or translucent dark scrims.
  */
 export function TowerOverlay2D({ story }: { story: StoryJSON }) {
-  const localTime = useFilmStore(s => s.sceneLocalTime)
+  const localTime = useSceneLocal('tower')
   const aspect = useFilmStore(s => s.aspect)
   const setSelectionBox = useFilmStore(s => s.setSelectionBox)
 
@@ -549,7 +554,6 @@ export function TowerOverlay2D({ story }: { story: StoryJSON }) {
 
   const sceneDuration = TOWER_SCENE.duration
   const headlineOpacity = clamp01((localTime - 1.4) / 0.9) * (1 - clamp01((localTime - (sceneDuration - 0.9)) / 0.7))
-  const flashAlpha = clamp01((localTime - (sceneDuration - 0.65)) / 0.65)
 
   useEffect(() => {
     return () => setSelectionBox(null)
@@ -568,9 +572,9 @@ export function TowerOverlay2D({ story }: { story: StoryJSON }) {
       <div
         className="absolute"
         style={{
-          left: aspect === '9:16' ? '7%' : '6%',
-          top: aspect === '9:16' ? '5%' : '9%',
-          maxWidth: aspect === '9:16' ? '86%' : '46%',
+          left: aspect === '9:16' ? '7%' : '5%',
+          top: aspect === '9:16' ? '4.5%' : '8%',
+          maxWidth: aspect === '9:16' ? '84%' : '34%',
           opacity: headlineOpacity,
           transform: `translateY(${(1 - clamp01((localTime - 1.4) / 0.9)) * 18}px)`,
         }}
@@ -583,7 +587,7 @@ export function TowerOverlay2D({ story }: { story: StoryJSON }) {
             fontSize:
               aspect === '9:16'
                 ? 'clamp(28px, calc(64 / 1080 * 100cqw), 64px)'
-                : 'clamp(32px, calc(80 / 1920 * 100cqw), 80px)',
+                : 'clamp(28px, calc(64 / 1920 * 100cqw), 64px)',
             lineHeight: 1.05,
             textShadow: '0 2px 24px rgba(14, 26, 46, 0.42)',
           }}
@@ -610,17 +614,6 @@ export function TowerOverlay2D({ story }: { story: StoryJSON }) {
         </p>
       </div>
 
-      {/* Short warm dip into the boat horizon. A full beige wash used to hide the cut. */}
-      {flashAlpha > 0 && (
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 z-30"
-          style={{
-            opacity: flashAlpha * 0.35,
-            background: 'linear-gradient(to bottom, rgba(20,28,40,0) 20%, rgba(243,210,174,0.55) 100%)',
-          }}
-        />
-      )}
     </div>
   )
 }

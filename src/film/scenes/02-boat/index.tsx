@@ -4,6 +4,7 @@ import { useMemo } from 'react'
 import type { StoryJSON } from '@/src/story/types'
 import { k, out3, in2 } from '../../ease'
 import { useFilmStore } from '../../store'
+import { useSceneLocal } from '../../useSceneLocal'
 import { mapBoatData } from './mapping'
 
 function fitSymbol(symbol: string): string {
@@ -18,7 +19,7 @@ function fitSymbol(symbol: string): string {
  */
 export function BoatOverlay2D({ story }: { story: StoryJSON }) {
   const aspect = useFilmStore(s => s.aspect)
-  const localTime = useFilmStore(s => s.sceneLocalTime)
+  const localTime = useSceneLocal('boat')
   const reducedMotion = useFilmStore(s => s.reducedMotion)
 
   const mapped = useMemo(() => mapBoatData(story), [story])
