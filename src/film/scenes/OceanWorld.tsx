@@ -724,14 +724,15 @@ export function OceanWorld({
       // Right third while the boat chapter is up. The last 1.4s eases back to the
       // surface pose (x 0.25, scale 1.05, yaw 0.2) so that handoff stays put.
       const diveK = smoother(clamp01((tMaster - 40.6) / 1.4))
-      // Hero pose is closer and larger. diveK still lands on the surface handoff pose.
-      const boatX = isPortrait ? lerp(0.9, 0.15, diveK) : lerp(1.95, 0.25, diveK)
-      const boatScale = isPortrait ? lerp(1.08, 1.45, diveK) : lerp(2.08, 1.05, diveK)
-      const boatZ = isPortrait ? lerp(0.15, 0.35, diveK) : lerp(1.28, 0, diveK)
-      const yaw = isPortrait ? lerp(Math.PI - 0.55, 0.12, diveK) : lerp(Math.PI - 0.35, 0.2, diveK)
+      // Between the round-5 and round-6 hero poses. diveK still lands on the surface handoff.
+      const boatX = isPortrait ? lerp(0.28, 0.15, diveK) : lerp(1.9, 0.25, diveK)
+      const boatScale = isPortrait ? lerp(0.92, 1.45, diveK) : lerp(1.62, 1.05, diveK)
+      const boatZ = isPortrait ? lerp(-0.15, 0.35, diveK) : lerp(0.42, 0, diveK)
+      const yaw = isPortrait ? lerp(Math.PI - 0.55, 0.12, diveK) : lerp(Math.PI - 0.38, 0.2, diveK)
       const waveTBoat = tMaster * 0.35
       const waveHere = boatLook ? evalBoatHeight(boatX, boatZ, waveTBoat) : bobY
-      const sink = boatLook ? 0.1 * boatScale * (1 - diveK) : 0
+      // Local waterline near y=0.16: keel and lower hull under the surface, brim still visible.
+      const sink = boatLook ? 0.16 * boatScale * (1 - diveK) : 0
       const sitY = (boatLook ? waveHere : bobY) - sink
       let sitPitch = pitchRad * 0.65
       let sitRoll = rollRad * 0.65
@@ -775,19 +776,30 @@ export function OceanWorld({
         _toCam.z /= camLen
         const dummy = bowDummyRef.current
         const links = 28
-        const side = isPortrait ? 0.22 : 0.48
-        const camW = isPortrait ? 0.55 : 0.42
+        const visibleLinks = 8
+        const waterY = evalBoatHeight(_bow.x, _bow.z, waveTBoat)
+        const intoWater = Math.max(0.55, _bow.y - waterY + 0.3)
         for (let i = 0; i < links; i++) {
-          const f = i / (links - 1)
-          const drop = 0.18 * f + 1.7 * f * f
-          const reach = f * 2.15
+          if (i >= visibleLinks) {
+            dummy.position.copy(_bow)
+            dummy.rotation.set(0, 0, 0)
+            dummy.scale.setScalar(0)
+            dummy.updateMatrix()
+            bow.setMatrixAt(i, dummy.matrix)
+            continue
+          }
+          const f = i / (visibleLinks - 1)
+          const drop = intoWater * f * f
+          const sway = 0.05 + f * 0.18
           dummy.position.set(
-            _bow.x + _fwd.x * reach * side + _toCam.x * reach * camW,
+            _bow.x + _fwd.x * sway * 0.35 + _toCam.x * sway,
             _bow.y - drop,
-            _bow.z + _fwd.z * reach * side + _toCam.z * reach * camW,
+            _bow.z + _fwd.z * sway * 0.35 + _toCam.z * sway,
           )
-          dummy.rotation.set(i % 2 === 0 ? 0.15 : Math.PI / 2, 0.35, f * 0.25)
-          dummy.scale.setScalar(1)
+          dummy.rotation.set(i % 2 === 0 ? 0.2 : Math.PI / 2, 0.15, f * 0.2)
+          const depth = waterY - dummy.position.y
+          const fade = depth <= 0.02 ? 1 : Math.max(0, 1 - (depth - 0.02) / 0.2)
+          dummy.scale.setScalar(fade)
           dummy.updateMatrix()
           bow.setMatrixAt(i, dummy.matrix)
         }
