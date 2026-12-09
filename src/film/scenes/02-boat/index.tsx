@@ -37,8 +37,8 @@ export function BoatOverlay2D({ story }: { story: StoryJSON }) {
 
   const headSize =
     aspect === '9:16'
-      ? 'clamp(28px, calc(62 / 1080 * 100cqw), 62px)'
-      : 'clamp(28px, calc(80 / 1920 * 100cqw), 80px)'
+      ? 'clamp(24px, calc(48 / 1080 * 100cqw), 48px)'
+      : 'clamp(24px, calc(64 / 1920 * 100cqw), 64px)'
 
   const subSize =
     aspect === '9:16'
@@ -51,10 +51,10 @@ export function BoatOverlay2D({ story }: { story: StoryJSON }) {
       <div
         className="absolute"
         style={{
-          top: aspect === '9:16' ? '14%' : '18.5%',
+          top: aspect === '9:16' ? '6%' : '7%',
           left: '6.25%',
-          right: aspect === '9:16' ? '6.25%' : 'auto',
-          maxWidth: aspect === '9:16' ? 'none' : '58%',
+          right: aspect === '9:16' ? '38%' : 'auto',
+          maxWidth: aspect === '9:16' ? 'none' : '42%',
           opacity: b1Alpha,
           transform: `translateY(${b1Offset.toFixed(1)}px)`,
           color: '#FFFFFF',
@@ -90,10 +90,10 @@ export function BoatOverlay2D({ story }: { story: StoryJSON }) {
       <div
         className="absolute"
         style={{
-          top: aspect === '9:16' ? '14%' : '18.5%',
+          top: aspect === '9:16' ? '6%' : '7%',
           left: '6.25%',
-          right: aspect === '9:16' ? '6.25%' : 'auto',
-          maxWidth: aspect === '9:16' ? 'none' : '58%',
+          right: aspect === '9:16' ? '38%' : 'auto',
+          maxWidth: aspect === '9:16' ? 'none' : '46%',
           opacity: b2Alpha,
           transform: `translateY(${b2Offset.toFixed(1)}px)`,
           color: '#FFFFFF',

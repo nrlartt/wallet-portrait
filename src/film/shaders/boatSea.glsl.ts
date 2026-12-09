@@ -1,13 +1,15 @@
 // Boat-only sky and sea. Surface and deep keep the shared ocean shaders.
 // Sky direction is the sphere's local position. The sphere is moved onto the
 // camera, so this is the view ray. Never divide by dir.y.
+//
+// The sea mesh is a PlaneGeometry (faces +Z). Mapping z = -position.y turns
+// that winding upward, so FrontSide is the side the camera sees. High-frequency
+// chop lives in the fragment normal: the vertex grid is too coarse for it.
 
 export const BOAT_WAVES = [
-  { lambda: 16, amp: 0.18, ax: 0.15, az: 0.99, phase: 0.4 },
-  { lambda: 8.5, amp: 0.11, ax: -0.55, az: 0.84, phase: 1.3 },
-  { lambda: 4.2, amp: 0.05, ax: 0.72, az: 0.7, phase: 2.1 },
-  { lambda: 2.1, amp: 0.03, ax: -0.2, az: 0.98, phase: 0.7 },
-  { lambda: 1.05, amp: 0.016, ax: 0.9, az: 0.44, phase: 2.6 },
+  { lambda: 16, amp: 0.16, ax: 0.15, az: 0.99, phase: 0.4 },
+  { lambda: 8.5, amp: 0.09, ax: -0.55, az: 0.84, phase: 1.3 },
+  { lambda: 4.2, amp: 0.04, ax: 0.72, az: 0.7, phase: 2.1 },
 ] as const
 
 export function evalBoatHeight(x: number, z: number, t: number): number {
@@ -58,10 +60,10 @@ float noise(vec3 p) {
 
 float fbm(vec3 p) {
   float v = 0.0;
-  float a = 0.52;
+  float a = 0.55;
   for (int i = 0; i < 5; i++) {
     v += a * noise(p);
-    p = p * 2.02 + vec3(1.2, 0.7, 2.4);
+    p = p * 2.03 + vec3(1.7, 0.4, 2.2);
     a *= 0.5;
   }
   return v;
@@ -70,35 +72,36 @@ float fbm(vec3 p) {
 void main() {
   vec3 dir = normalize(vDir);
   float h = dir.y;
-  vec3 zenith = vec3(0.008, 0.010, 0.014);
-  vec3 storm = vec3(0.03, 0.032, 0.038);
-  vec3 cream = vec3(0.98, 0.80, 0.52);
+  vec3 zenith = vec3(0.004, 0.005, 0.008);
+  vec3 storm = vec3(0.018, 0.019, 0.022);
   float up = clamp(h, 0.0, 1.0);
-  vec3 sky = mix(cream, storm, smoothstep(0.0, 0.055, up));
-  sky = mix(sky, zenith, smoothstep(0.04, 0.22, up));
-  sky = mix(vec3(0.62, 0.52, 0.40), sky, smoothstep(-0.15, 0.015, h));
+  vec3 sky = mix(storm, zenith, smoothstep(0.02, 0.55, up));
+  float band = smoothstep(0.042, 0.0, h);
+  float hot = smoothstep(0.014, 0.0, h);
+  sky = mix(sky, vec3(0.82, 0.64, 0.38), band * smoothstep(-0.015, 0.01, h));
+  sky += vec3(1.35, 1.02, 0.55) * hot;
 
-  vec3 domain = vec3(dir.x * 2.4 + dir.z * 0.45, h * 2.8, dir.z * 2.1 - dir.x * 0.3);
-  domain.x += uTime * 0.008;
+  vec3 domain = vec3(dir.x * 2.8 + dir.z * 0.35, h * 1.6, dir.z * 2.4 - dir.x * 0.4);
+  domain.x += uTime * 0.006;
   float low = fbm(domain);
-  float high = fbm(domain * 2.1 + vec3(3.0, 1.0, 0.0));
-  float layer = smoothstep(0.52, 0.74, low);
-  float shred = smoothstep(0.6, 0.82, high);
-  float clouds = clamp(layer * 0.85 + shred * 0.4, 0.0, 1.0);
-  clouds *= smoothstep(0.0, 0.06, h);
+  float high = fbm(domain * 2.15 + vec3(4.0, 1.2, 0.4));
+  float cover = smoothstep(0.22, 0.58, low);
+  float shred = smoothstep(0.48, 0.78, high);
+  float clouds = clamp(cover * 0.92 + shred * 0.35, 0.0, 1.0);
+  clouds *= smoothstep(0.0, 0.055, h);
   vec3 sun = normalize(uSunDir);
-  float lit = smoothstep(-0.2, 0.65, dot(dir, sun));
-  vec3 cloudCol = mix(vec3(0.07, 0.075, 0.085), vec3(0.55, 0.50, 0.42), lit);
-  sky = mix(sky, cloudCol, clouds * 0.92);
+  float lit = smoothstep(0.15, 0.9, dot(dir, sun));
+  vec3 cloudCol = mix(vec3(0.012, 0.013, 0.016), vec3(0.22, 0.18, 0.13), lit * shred);
+  sky = mix(sky, cloudCol, clouds);
 
   float align = dot(dir, sun);
-  float glow = pow(max(align, 0.0), 900.0) * 0.22;
-  float disc = smoothstep(0.99986, 0.99997, align);
-  sky += vec3(1.0, 0.72, 0.38) * glow * (1.0 - disc);
-  sky = mix(sky, vec3(5.5, 4.2, 2.6), disc);
+  float glow = pow(max(align, 0.0), 6000.0) * 0.45;
+  float disc = smoothstep(0.99982, 0.99994, align);
+  sky += vec3(1.3, 0.9, 0.45) * glow * (1.0 - disc);
+  sky = mix(sky, vec3(3.2, 2.4, 1.5), disc);
 
   float dither = hash(vec3(gl_FragCoord.xy, 0.17)) - 0.5;
-  sky += dither * 0.01;
+  sky += dither * 0.004;
   gl_FragColor = vec4(max(sky, 0.0), 1.0);
 }
 `
@@ -121,19 +124,18 @@ void wave(inout float h, inout vec2 grad, vec2 xz, float t, float lambda, float 
 }
 
 void main() {
-  vec3 p = vec3(position.x, 0.0, position.y);
+  // PlaneGeometry faces +Z. Negating Y puts the geometric normal on +Y.
+  vec3 p = vec3(position.x, 0.0, -position.y);
   float h = 0.0;
   vec2 g = vec2(0.0);
   float t = uTime;
-  wave(h, g, p.xz, t, 16.0, 0.18, vec2(0.15, 0.99), 0.4);
-  wave(h, g, p.xz, t, 8.5, 0.11, vec2(-0.55, 0.84), 1.3);
-  wave(h, g, p.xz, t, 4.2, 0.05, vec2(0.72, 0.70), 2.1);
-  wave(h, g, p.xz, t, 2.1, 0.030, vec2(-0.20, 0.98), 0.7);
-  wave(h, g, p.xz, t, 1.05, 0.016, vec2(0.90, 0.44), 2.6);
+  wave(h, g, p.xz, t, 16.0, 0.16, vec2(0.15, 0.99), 0.4);
+  wave(h, g, p.xz, t, 8.5, 0.09, vec2(-0.55, 0.84), 1.3);
+  wave(h, g, p.xz, t, 4.2, 0.04, vec2(0.72, 0.70), 2.1);
   p.y += h;
   vec4 w = modelMatrix * vec4(p, 1.0);
   vWorld = w.xyz;
-  vNormal = normalize(vec3(-g.x * 2.4, 1.0, -g.y * 2.4));
+  vNormal = normalize(vec3(-g.x, 1.0, -g.y));
   gl_Position = projectionMatrix * viewMatrix * w;
 }
 `
@@ -148,40 +150,83 @@ uniform vec2 uBoatXZ;
 uniform float uHullR;
 uniform float uTime;
 
-float hash(vec2 p) {
+float hash2(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
 
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash2(i);
+  float b = hash2(i + vec2(1.0, 0.0));
+  float c = hash2(i + vec2(0.0, 1.0));
+  float d = hash2(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+vec2 ngrad(vec2 p) {
+  float e = 0.22;
+  float dx = vnoise(p + vec2(e, 0.0)) - vnoise(p - vec2(e, 0.0));
+  float dz = vnoise(p + vec2(0.0, e)) - vnoise(p - vec2(0.0, e));
+  return vec2(dx, dz);
+}
+
 void main() {
-  vec3 N = normalize(vNormal);
+  vec3 Ng = normalize(vNormal);
+  vec2 chop = ngrad(vWorld.xz * 1.8 + vec2(uTime * 0.16, uTime * 0.05)) * 0.85;
+  chop += ngrad(vWorld.xz * 4.8 + vec2(-uTime * 0.21, uTime * 0.09)) * 1.2;
+  chop += ngrad(vWorld.xz * 12.0 + vec2(uTime * 0.07, -uTime * 0.18)) * 1.55;
+  vec3 Nd = normalize(vec3(Ng.x + chop.x, Ng.y, Ng.z + chop.y));
+
   vec3 V = normalize(uCam - vWorld);
-  if (dot(N, V) < 0.0) N = -N;
-  float ndv = clamp(dot(N, V), 0.0, 1.0);
-  vec3 deep = vec3(0.004, 0.028, 0.032);
-  vec3 chop = vec3(0.012, 0.07, 0.068);
-  vec3 col = mix(deep, chop, clamp(N.y, 0.0, 1.0));
-  vec3 cream = vec3(0.90, 0.76, 0.52);
-  vec3 storm = vec3(0.05, 0.055, 0.06);
-  vec3 R = reflect(-V, N);
-  float skyH = R.y;
-  vec3 skyRefl = mix(cream, storm, smoothstep(0.0, 0.35, skyH));
-  float grazing = 1.0 - ndv;
-  float horizon = smoothstep(0.94, 0.995, grazing);
-  col = mix(col, cream, horizon * 0.7);
-  col = mix(col, storm * 0.6, pow(grazing, 3.0) * 0.18);
+  // Sky reflection uses the swell normal so chop does not paint cream across the near sea.
+  float ndv = clamp(dot(Ng, V), 0.0, 1.0);
+  float dist = length(vWorld.xz - uCam.xz);
+  float far = smoothstep(8.0, 60.0, dist);
+
+  vec3 nearC = vec3(0.01, 0.042, 0.04);
+  vec3 midC = vec3(0.028, 0.085, 0.075);
+  vec3 farC = vec3(0.11, 0.16, 0.13);
+  vec3 col = mix(nearC, midC, smoothstep(3.0, 24.0, dist));
+  col = mix(col, farC, far);
+  float rip = vnoise(vWorld.xz * 2.6 + vec2(uTime * 0.12, uTime * 0.04));
+  float rip2 = vnoise(vWorld.xz * 7.2 + vec2(-uTime * 0.09, uTime * 0.16));
+  col *= 0.72 + 0.4 * rip + 0.22 * rip2;
+
+  vec3 cream = vec3(1.05, 0.84, 0.5);
+  vec3 storm = vec3(0.03, 0.032, 0.036);
+  vec3 Rg = reflect(-V, Ng);
+  float fres = pow(1.0 - ndv, 5.0);
+  vec3 skyRefl = mix(cream, storm, smoothstep(0.0, 0.18, Rg.y));
+  col = mix(col, skyRefl, fres * mix(0.15, 0.95, far));
+  col = mix(col, cream * 0.9, smoothstep(55.0, 130.0, dist) * 0.55);
 
   vec3 sun = normalize(uSunDir);
-  float spec = pow(clamp(dot(normalize(R), sun), 0.0, 1.0), 1800.0);
-  col += vec3(2.4, 1.9, 1.15) * spec;
+  vec2 sunH = normalize(sun.xz);
+  vec2 rel = vWorld.xz - uCam.xz;
+  float along = dot(rel, sunH);
+  float lateral = length(rel - sunH * along);
+  float halfW = 0.16 + max(along, 0.0) * 0.02;
+  float column = smoothstep(halfW, halfW * 0.18, lateral) * smoothstep(-0.15, 0.45, along);
+
+  vec3 Rd = reflect(-V, Nd);
+  float nds = clamp(dot(normalize(Rd), sun), 0.0, 1.0);
+  float sharp = pow(nds, 3200.0);
+  float path = pow(nds, 420.0);
+  float twinkle = smoothstep(0.4, 0.82, hash2(floor(vWorld.xz * 9.0)));
+  float fine = smoothstep(0.7, 0.95, hash2(floor(vWorld.xz * 21.0 + 2.2)));
+  float glitter = column * (path * 2.2 * twinkle + sharp * (1.4 + fine * 7.0));
+  col += vec3(1.55, 1.22, 0.68) * glitter;
 
   float bd = length(vWorld.xz - uBoatXZ);
-  float band = smoothstep(uHullR - 0.04, uHullR + 0.05, bd) * smoothstep(uHullR + 0.7, uHullR + 0.04, bd);
-  float n = hash(floor(vWorld.xz * 7.0) + floor(uTime * 2.0));
-  float foam = band * smoothstep(0.42, 0.78, n);
-  col = mix(col, vec3(0.72, 0.76, 0.74), foam * 0.7);
+  float band = smoothstep(uHullR - 0.02, uHullR + 0.02, bd) * smoothstep(uHullR + 0.18, uHullR + 0.03, bd);
+  float n = vnoise(vWorld.xz * 5.5 + vec2(uTime * 0.35, -uTime * 0.1));
+  float foam = band * smoothstep(0.42, 0.72, n);
+  col = mix(col, vec3(0.7, 0.76, 0.74), foam * 0.5);
 
-  float dither = hash(gl_FragCoord.xy) - 0.5;
-  col += dither * 0.008;
+  float dither = hash2(gl_FragCoord.xy) - 0.5;
+  col += dither * 0.006;
   gl_FragColor = vec4(max(col, 0.0), 1.0);
 }
 `
