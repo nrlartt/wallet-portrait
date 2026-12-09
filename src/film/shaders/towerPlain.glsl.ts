@@ -1,136 +1,133 @@
-// Wet salt flat and the pastel sky above it. Colors are linear; FilmGrade maps them.
+// Tower sky and salt flat. Colors are linear. The film grade (ACES) is the only
+// tonemap, so nothing here is written above 1.
 
 export const TOWER_SKY_VERTEX = /* glsl */ `
-varying vec3 vWorldDir;
+varying vec3 vDir;
 void main() {
-  vWorldDir = normalize(position);
+  vDir = position;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }
 `
 
 export const TOWER_SKY_FRAGMENT = /* glsl */ `
+precision highp float;
+varying vec3 vDir;
 uniform float uTime;
-varying vec3 vWorldDir;
+uniform vec3 uSunDir;
 
-float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
+float hash(vec3 p) {
+  p = fract(p * 0.1031);
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
 }
-float noise2(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
+
+float noise(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  float a = hash21(i);
-  float b = hash21(i + vec2(1.0, 0.0));
-  float c = hash21(i + vec2(0.0, 1.0));
-  float d = hash21(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  return mix(
+    mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y),
+    f.z
+  );
 }
-float fbm(vec2 p) {
+
+float fbm(vec3 p) {
   float v = 0.0;
-  float a = 0.55;
-  for (int i = 0; i < 5; i++) {
-    v += a * noise2(p);
-    p *= 2.05;
+  float a = 0.5;
+  for (int i = 0; i < 4; i++) {
+    v += a * noise(p);
+    p = p * 2.03 + vec3(1.7, 0.4, 2.1);
     a *= 0.5;
   }
   return v;
 }
 
 void main() {
-  vec3 dir = normalize(vWorldDir);
-  float h = clamp(dir.y, 0.0, 1.0);
-  vec3 zenith = vec3(0.13, 0.32, 0.68);
-  vec3 high = vec3(0.34, 0.55, 0.84);
-  vec3 midc = vec3(0.72, 0.74, 0.78);
-  vec3 warm = vec3(1.12, 0.74, 0.46);
-  vec3 sky = mix(warm, midc, smoothstep(0.0, 0.14, h));
-  sky = mix(sky, high, smoothstep(0.06, 0.38, h));
-  sky = mix(sky, zenith, smoothstep(0.25, 0.82, h));
-  sky = mix(sky, vec3(1.85, 1.62, 1.32), smoothstep(0.055, 0.0, h));
+  vec3 dir = normalize(vDir);
+  float h = dir.y;
+  vec3 zenith = vec3(0.07, 0.16, 0.34);
+  vec3 upper = vec3(0.20, 0.36, 0.58);
+  vec3 peach = vec3(0.95, 0.74, 0.58);
+  float up = clamp(h, 0.0, 1.0);
+  vec3 sky = mix(peach, upper, smoothstep(0.0, 0.07, up));
+  sky = mix(sky, zenith, smoothstep(0.05, 0.22, up));
+  sky = mix(vec3(0.78, 0.62, 0.50), sky, smoothstep(-0.12, 0.02, h));
 
-  vec2 cuv = vec2(dir.x * 1.6 + dir.z * 0.55, h * 2.6 + dir.z * 0.25);
-  cuv += vec2(uTime * 0.008, 0.0);
-  float base = fbm(cuv);
-  float detail = fbm(cuv * 2.3 + 4.2);
-  float dens = smoothstep(0.36, 0.66, base * 0.7 + detail * 0.38);
-  dens *= smoothstep(0.015, 0.11, h) * smoothstep(0.78, 0.22, h);
-  float sunSide = smoothstep(-0.4, 0.85, dir.x);
-  vec3 shade = vec3(0.62, 0.68, 0.78);
-  vec3 lit = vec3(1.12, 1.02, 0.92);
-  vec3 cloud = mix(shade, lit, sunSide);
-  sky = mix(sky, cloud, dens * 0.82);
-  gl_FragColor = vec4(sky, 1.0);
+  vec3 sun = normalize(uSunDir);
+  vec3 domain = vec3(dir.x * 1.6 + dir.z * 0.35, h * 1.35, dir.z * 1.5 - dir.x * 0.25);
+  domain.x += uTime * 0.012;
+  float base = fbm(domain);
+  float wisp = fbm(domain * 1.7 + vec3(2.0, 0.0, 1.0));
+  float clouds = smoothstep(0.48, 0.72, base) * 0.8 + smoothstep(0.58, 0.8, wisp) * 0.5;
+  clouds *= smoothstep(0.012, 0.06, h);
+  float lit = smoothstep(-0.15, 0.75, dot(dir, sun));
+  vec3 cloudCol = mix(vec3(0.62, 0.66, 0.74), vec3(0.98, 0.90, 0.82), lit);
+  sky = mix(sky, cloudCol, clamp(clouds, 0.0, 0.72));
+
+  float dither = hash(vec3(gl_FragCoord.xy, 0.5)) - 0.5;
+  sky += dither * 0.008;
+  gl_FragColor = vec4(clamp(sky, 0.0, 1.0), 1.0);
 }
 `
 
 export const SALT_FLAT_VERTEX = /* glsl */ `
-varying vec3 vW;
+varying vec3 vWorld;
 void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
-  vW = w.xyz;
+  vWorld = w.xyz;
   gl_Position = projectionMatrix * viewMatrix * w;
 }
 `
 
 export const SALT_FLAT_FRAGMENT = /* glsl */ `
+precision highp float;
+varying vec3 vWorld;
+uniform sampler2D uRefl;
+uniform mat4 uReflProj;
 uniform vec3 uCam;
-uniform vec3 uCardCenter;
-uniform vec2 uCardSize;
-uniform sampler2D uCardMap;
-uniform float uTime;
-varying vec3 vW;
 
-float hash21(vec2 p) {
-  p = fract(p * vec2(127.1, 311.7));
-  p += dot(p, p + 19.19);
-  return fract(p.x * p.y);
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
-float noise2(vec2 p) {
+
+float noise(vec2 p) {
   vec2 i = floor(p);
   vec2 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
-    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
-    f.y
-  );
+  float a = hash(i);
+  float b = hash(i + vec2(1.0, 0.0));
+  float c = hash(i + vec2(0.0, 1.0));
+  float d = hash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
 void main() {
-  vec3 V = normalize(uCam - vW);
-  float ripA = noise2(vW.xz * 1.7 + uTime * 0.04);
-  float ripB = noise2(vW.xz * 3.4 - uTime * 0.03);
-  vec3 N = normalize(vec3((ripA - 0.5) * 0.022, 1.0, (ripB - 0.5) * 0.022));
-  vec3 R = reflect(-V, N);
+  vec3 view = normalize(uCam - vWorld);
+  float fres = pow(1.0 - clamp(dot(view, vec3(0.0, 1.0, 0.0)), 0.0, 1.0), 2.0);
+  float n = noise(vWorld.xz * 0.22);
+  float crack = smoothstep(0.16, 0.0, abs(fract(noise(vWorld.xz * 0.055) * 4.0) - 0.5) - 0.42);
+  vec3 salt = vec3(0.70, 0.64, 0.58);
+  salt *= 0.86 + n * 0.18;
+  salt *= 1.0 - crack * 0.28;
 
-  float elev = clamp(R.y, -0.05, 1.0);
-  vec3 zenith = vec3(0.16, 0.34, 0.66);
-  vec3 midc = vec3(0.70, 0.74, 0.80);
-  vec3 warm = vec3(1.2, 0.82, 0.52);
-  vec3 sky = mix(warm, midc, smoothstep(0.0, 0.16, elev));
-  sky = mix(sky, zenith, smoothstep(0.08, 0.5, elev));
-  sky = mix(sky, vec3(2.3, 2.05, 1.75), smoothstep(0.08, 0.0, elev));
-
-  float tHit = (uCardCenter.z - vW.z) / (R.z + 1e-4);
-  vec3 hit = vW + R * tHit;
-  vec2 uv = (hit.xy - uCardCenter.xy) / uCardSize + 0.5;
-  float onCard = step(0.0, tHit) * step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
-  vec3 card = texture2D(uCardMap, uv).rgb;
-  card += texture2D(uCardMap, uv + vec2(0.012, 0.0)).rgb;
-  card += texture2D(uCardMap, uv + vec2(-0.012, 0.008)).rgb;
-  card *= 0.333;
-  vec3 mirror = mix(sky, card, onCard * 0.82);
-
-  float crack = smoothstep(0.78, 0.9, noise2(vW.xz * 0.42));
-  vec3 salt = mix(vec3(0.46, 0.44, 0.40), vec3(0.22, 0.21, 0.20), crack);
-  float fres = pow(1.0 - clamp(V.y, 0.0, 1.0), 1.55);
-  float wet = mix(0.42, 0.94, fres);
-  vec3 col = mix(salt, mirror, wet);
-
-  float farH = smoothstep(10.0, 48.0, length(vW.xz - uCam.xz)) * smoothstep(0.42, 0.06, V.y);
-  col = mix(col, vec3(2.15, 1.95, 1.7), farH * 0.75);
-  gl_FragColor = vec4(col, 1.0);
+  vec2 wobble = (vec2(noise(vWorld.xz * 1.7), noise(vWorld.xz * 1.7 + 9.0)) - 0.5) * 0.012;
+  vec4 clip = uReflProj * vec4(vWorld, 1.0);
+  vec2 uv = clip.xy / max(clip.w, 1e-4) * 0.5 + 0.5;
+  uv += wobble;
+  vec3 mirror = vec3(0.75, 0.68, 0.62);
+  if (clip.w > 0.0 && uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
+    vec3 tap = texture2D(uRefl, uv).rgb;
+    tap += texture2D(uRefl, uv + vec2(0.004, 0.0)).rgb;
+    tap += texture2D(uRefl, uv + vec2(-0.004, 0.002)).rgb;
+    tap += texture2D(uRefl, uv + vec2(0.0, -0.004)).rgb;
+    mirror = tap * 0.25;
+  }
+  vec3 col = mix(salt, mirror, mix(0.45, 0.94, fres));
+  float far = smoothstep(12.0, 55.0, length(vWorld.xz));
+  col = mix(col, vec3(0.90, 0.78, 0.68), far * 0.22);
+  float dither = hash(gl_FragCoord.xy) - 0.5;
+  col += dither * 0.006;
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
 `
