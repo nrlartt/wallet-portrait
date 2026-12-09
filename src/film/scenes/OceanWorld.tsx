@@ -242,8 +242,10 @@ export function OceanWorld({
     [sunDirVec],
   )
   // Boat chapter only. Restored to the legacy sun once the surface handoff begins.
-  // Low, just right of the look axis, so the disc sits in open sky beside the headline.
-  const boatSun = useMemo(() => new THREE.Vector3(0.079, 0.02, -0.994).normalize(), [])
+  // Inside the cream band, right of the 16:9 headline and left of the boat.
+  const boatSun = useMemo(() => new THREE.Vector3(-0.05, 0.030, -0.998).normalize(), [])
+  // Portrait frame is narrow, so the disc sits left of the sail inside the cream band.
+  const boatSunPort = useMemo(() => new THREE.Vector3(-0.09, 0.044, -0.995).normalize(), [])
   const horizonFog = useMemo(() => new THREE.Color('#E6D3B6'), [])
   const deepFog = useMemo(() => new THREE.Color(COLORS.tealDeep), [])
   const boatKeyColor = useMemo(() => new THREE.Color('#FFD7A2'), [])
@@ -274,7 +276,7 @@ export function OceanWorld({
     }),
     [boatSun],
   )
-  const bowGeo = useMemo(() => new THREE.TorusGeometry(0.038, 0.01, 6, 14), [])
+  const bowGeo = useMemo(() => new THREE.TorusGeometry(0.034, 0.009, 6, 12), [])
   const bowMat = useMemo(
     () => new THREE.MeshStandardMaterial({ color: '#6E6258', roughness: 0.28, metalness: 0.86 }),
     [],
@@ -351,9 +353,10 @@ export function OceanWorld({
           /* glsl */ `
             float sunNd = clamp(dot(normalize(normal), normalize(uBoatSunView)), 0.0, 1.0);
             float facing = clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
-            outgoingLight += vec3(0.32, 0.3, 0.27) * uBoatRim;
-            outgoingLight += vec3(0.04, 0.06, 0.08) * facing * uBoatRim;
-            outgoingLight += vec3(2.4, 1.35, 0.5) * pow(sunNd, 1.15) * uBoatRim;
+            float edge = pow(1.0 - facing, 1.8);
+            outgoingLight += vec3(0.14, 0.15, 0.16) * uBoatRim;
+            outgoingLight += vec3(1.7, 0.78, 0.22) * pow(sunNd, 0.4) * uBoatRim;
+            outgoingLight += vec3(3.4, 1.5, 0.42) * edge * sunNd * uBoatRim;
             #include <opaque_fragment>
           `,
         )
@@ -602,6 +605,9 @@ export function OceanWorld({
   // Aspect-fitted camera solver anchors per chapter
   const _lookVec = useMemo(() => new THREE.Vector3(), [])
   const _rimSun = useMemo(() => new THREE.Vector3(), [])
+  const _bow = useMemo(() => new THREE.Vector3(), [])
+  const _fwd = useMemo(() => new THREE.Vector3(), [])
+  const _toCam = useMemo(() => new THREE.Vector3(), [])
 
   // Per-frame deterministic world + camera orchestration across 28.0s -> 63.0s
   useFrame((state, delta) => {
@@ -651,11 +657,15 @@ export function OceanWorld({
       skyMatRef.current.uniforms.uTime.value = tMaster
       skyMatRef.current.uniforms.uSunDir.value.copy(sunDirVec)
     }
+    const activeSun = boatLook ? (isPortrait ? boatSunPort : boatSun) : sunDirVec
+    if (boatLook) {
+      boatSkyUniforms.uSunDir.value.copy(activeSun)
+      boatSeaUniforms.uSunDir.value.copy(activeSun)
+    }
     if (keyLightRef.current) {
-      const sun = boatLook ? boatSun : sunDirVec
-      const liftY = boatLook ? sun.y : Math.max(0.4, sun.y)
-      keyLightRef.current.position.set(sun.x * 40, liftY * 40, sun.z * 40)
-      keyLightRef.current.intensity = boatLook ? 8.5 : 3.1
+      const liftY = boatLook ? activeSun.y : Math.max(0.4, activeSun.y)
+      keyLightRef.current.position.set(activeSun.x * 40, liftY * 40, activeSun.z * 40)
+      keyLightRef.current.intensity = boatLook ? 9.5 : 3.1
       keyLightRef.current.color.copy(boatLook ? boatKeyColor : legacyKeyColor)
     }
     if (hemiRef.current) {
@@ -714,13 +724,14 @@ export function OceanWorld({
       // Right third while the boat chapter is up. The last 1.4s eases back to the
       // surface pose (x 0.25, scale 1.05, yaw 0.2) so that handoff stays put.
       const diveK = smoother(clamp01((tMaster - 40.6) / 1.4))
-      const boatX = isPortrait ? lerp(0.35, 0.15, diveK) : lerp(1.85, 0.25, diveK)
-      const boatScale = isPortrait ? lerp(1.15, 1.45, diveK) : lerp(1.45, 1.05, diveK)
-      const boatZ = isPortrait ? lerp(0.2, 0.35, diveK) : lerp(0.15, 0, diveK)
-      const yaw = isPortrait ? lerp(-0.35, 0.12, diveK) : lerp(Math.PI - 0.4, 0.2, diveK)
+      // Hero pose is closer and larger. diveK still lands on the surface handoff pose.
+      const boatX = isPortrait ? lerp(0.9, 0.15, diveK) : lerp(1.95, 0.25, diveK)
+      const boatScale = isPortrait ? lerp(1.08, 1.45, diveK) : lerp(2.08, 1.05, diveK)
+      const boatZ = isPortrait ? lerp(0.15, 0.35, diveK) : lerp(1.28, 0, diveK)
+      const yaw = isPortrait ? lerp(Math.PI - 0.55, 0.12, diveK) : lerp(Math.PI - 0.35, 0.2, diveK)
       const waveTBoat = tMaster * 0.35
       const waveHere = boatLook ? evalBoatHeight(boatX, boatZ, waveTBoat) : bobY
-      const sink = boatLook ? (isPortrait ? 0.07 : 0.16) * boatScale * (1 - diveK) : 0
+      const sink = boatLook ? 0.1 * boatScale * (1 - diveK) : 0
       const sitY = (boatLook ? waveHere : bobY) - sink
       let sitPitch = pitchRad * 0.65
       let sitRoll = rollRad * 0.65
@@ -755,23 +766,28 @@ export function OceanWorld({
       const bow = bowChainRef.current
       if (bow) {
         bow.visible = showBoatMesh && boatLook && tMaster >= 28.45
-        const bowLocalX = 0.78
-        const bowLocalZ = 0.02
-        const cyaw = Math.cos(yaw)
-        const syaw = Math.sin(yaw)
-        const wx = boatX + (cyaw * bowLocalX - syaw * bowLocalZ) * boatScale
-        const wz = boatZ + (syaw * bowLocalX + cyaw * bowLocalZ) * boatScale
-        const topY = sitY + 0.34 * boatScale
+        boatGroupRef.current.updateMatrixWorld()
+        _bow.set(0.8, 0.32, 0).applyMatrix4(boatGroupRef.current.matrixWorld)
+        _fwd.set(1, 0, 0).transformDirection(boatGroupRef.current.matrixWorld)
+        _toCam.set(cam.position.x - _bow.x, 0, cam.position.z - _bow.z)
+        const camLen = Math.hypot(_toCam.x, _toCam.z) || 1
+        _toCam.x /= camLen
+        _toCam.z /= camLen
         const dummy = bowDummyRef.current
-        const links = 22
+        const links = 28
+        const side = isPortrait ? 0.22 : 0.48
+        const camW = isPortrait ? 0.55 : 0.42
         for (let i = 0; i < links; i++) {
           const f = i / (links - 1)
-          const across = f * (isPortrait ? 0.42 : 1.35)
-          const drop = 0.1 * f + (isPortrait ? 0.78 : 0.62) * f * f
-          const zExtra = isPortrait ? f * 0.9 : syaw * across * 0.45 + 0.08
-          dummy.position.set(wx + cyaw * across, topY - drop, wz + zExtra)
-          dummy.rotation.set(i % 2 === 0 ? 0.15 : Math.PI / 2, 0.35, 0.05)
-          dummy.scale.setScalar(isPortrait ? 0.85 : 1)
+          const drop = 0.18 * f + 1.7 * f * f
+          const reach = f * 2.15
+          dummy.position.set(
+            _bow.x + _fwd.x * reach * side + _toCam.x * reach * camW,
+            _bow.y - drop,
+            _bow.z + _fwd.z * reach * side + _toCam.z * reach * camW,
+          )
+          dummy.rotation.set(i % 2 === 0 ? 0.15 : Math.PI / 2, 0.35, f * 0.25)
+          dummy.scale.setScalar(1)
           dummy.updateMatrix()
           bow.setMatrixAt(i, dummy.matrix)
         }
@@ -805,12 +821,12 @@ export function OceanWorld({
       if (boatLook) {
         mat.color.copy(paperColor)
         mat.emissive.copy(paperEmissive)
-        mat.emissiveIntensity = 0.58
-        mat.roughness = 0.62
+        mat.emissiveIntensity = 0.24
+        mat.roughness = 0.55
         mat.sheen = 1
-        mat.sheenRoughness = 0.18
+        mat.sheenRoughness = 0.22
         mat.sheenColor.copy(paperSheen)
-        mat.normalScale.set(0.55, 0.55)
+        mat.normalScale.set(0.9, 0.9)
       } else {
         const sunFacing = Math.max(0, sunDirVec.dot(cam.getWorldDirection(_lookVec).negate()))
         mat.color.copy(hullColor)
@@ -1049,7 +1065,7 @@ export function OceanWorld({
     if (hullShader) {
       hullShader.uniforms.uBoatRim.value = boatLook ? 1 : 0
       if (boatLook) {
-        _rimSun.copy(boatSun).transformDirection(cam.matrixWorldInverse)
+        _rimSun.copy(isPortrait ? boatSunPort : boatSun).transformDirection(cam.matrixWorldInverse)
         hullShader.uniforms.uBoatSunView.value.copy(_rimSun)
       }
     }
@@ -1184,7 +1200,7 @@ export function OceanWorld({
         />
       </mesh>
 
-      <instancedMesh ref={bowChainRef} args={[bowGeo, bowMat, 22]} frustumCulled={false} />
+      <instancedMesh ref={bowChainRef} args={[bowGeo, bowMat, 28]} frustumCulled={false} />
 
       {curlPage && (
         <mesh
