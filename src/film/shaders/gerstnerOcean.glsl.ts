@@ -115,6 +115,9 @@ export const GERSTNER_OCEAN_FRAGMENT = /* glsl */ `
 uniform float uTime;
 uniform vec3 uSunDir;
 uniform vec3 uCamPos;
+uniform vec2 uBoatXZ;
+uniform vec2 uWakeDir;
+uniform float uHullR;
 uniform sampler2D uNormalMap;
 
 varying vec3 vWorldPos;
@@ -151,20 +154,15 @@ float fbmO(vec2 p) {
 }
 
 vec3 evalSkyRefl(vec3 dir, vec3 sDir) {
-  float h = clamp(dir.y, 0.0, 1.0);
+  float h = max(dir.y, 0.0);
   float sunAlign = max(dot(dir, sDir), 0.0);
-  vec3 sky = mix(vec3(0.62, 0.50, 0.33), vec3(0.30, 0.29, 0.27), smoothstep(0.0, 0.10, h));
-  sky = mix(sky, vec3(0.045, 0.060, 0.080), smoothstep(0.08, 0.55, h));
-  float planeY = max(0.035, dir.y);
-  vec2 uv = dir.xz / planeY;
-  vec2 drift = vec2(uTime * 0.010, uTime * 0.004);
-  float c1 = fbmO(uv * vec2(0.55, 1.6) + drift);
-  float c2 = fbmO(uv * vec2(1.3, 3.2) - drift * 1.7 + 7.3);
-  float dens = smoothstep(0.38, 0.80, c1 * 0.65 + c2 * 0.45) * smoothstep(0.015, 0.16, dir.y);
-  float rim = pow(sunAlign, 6.0) * smoothstep(0.25, 0.65, c2);
-  vec3 cloudCol = mix(vec3(0.030, 0.036, 0.046), vec3(0.80, 0.66, 0.46), clamp(rim * 1.6 + pow(sunAlign, 18.0), 0.0, 1.0));
-  sky = mix(sky, cloudCol, dens * 0.92);
-  sky += vec3(1.0, 0.78, 0.50) * (pow(sunAlign, 8.0) * 0.35 + pow(sunAlign, 64.0) * 0.9);
+  vec3 sky = mix(vec3(0.16, 0.18, 0.20), vec3(0.040, 0.052, 0.070), smoothstep(0.0, 0.12, h));
+  sky = mix(sky, vec3(0.012, 0.018, 0.032), smoothstep(0.06, 0.46, h));
+  vec2 cuv = vec2(dir.x * 2.4 + dir.z * 0.4, dir.z * 1.5 + dir.y * 3.1);
+  float c1 = fbmO(cuv + vec2(uTime * 0.01, 0.2));
+  float dens = smoothstep(0.52, 0.84, c1) * smoothstep(0.02, 0.12, dir.y);
+  sky = mix(sky, vec3(0.05, 0.06, 0.075), dens * 0.65);
+  sky += vec3(1.05, 0.9, 0.6) * pow(sunAlign, 80.0) * 0.9;
   return sky;
 }
 
@@ -173,49 +171,65 @@ void main() {
   vec3 sDir = normalize(uSunDir);
 
   // Two-layer scrolling normal map detail for crisp crisp water micro-facets
-  vec2 uv1 = vWorldPos.xz * 0.14 + vec2(uTime * 0.07, uTime * 0.04);
-  vec2 uv2 = vWorldPos.xz * 0.31 - vec2(uTime * 0.13, -uTime * 0.09);
+  vec2 uv1 = vWorldPos.xz * 0.55 + vec2(uTime * 0.09, uTime * 0.05);
+  vec2 uv2 = vWorldPos.xz * 1.35 - vec2(uTime * 0.16, -uTime * 0.11);
   vec3 n1 = texture2D(uNormalMap, uv1).xyz * 2.0 - 1.0;
   vec3 n2 = texture2D(uNormalMap, uv2).xyz * 2.0 - 1.0;
-  vec3 N = normalize(vNormal + vec3(n1.x + n2.x, 0.0, n1.y + n2.y) * 0.16);
+  vec3 N = normalize(vNormal + vec3(n1.x + n2.x, 0.0, n1.y + n2.y) * 0.55);
   if (N.y < 0.02) N.y = 0.02;
   N = normalize(N);
 
-  // Schlick Fresnel F0 = 0.02
   float ndotv = clamp(dot(N, V), 0.0, 1.0);
-  float fresnel = clamp(0.02 + 0.98 * pow(1.0 - ndotv, 5.0), 0.0, 0.92);
+  float fresnel = clamp(0.02 + 0.98 * pow(1.0 - ndotv, 5.0), 0.0, 0.48);
 
-  // Deep teal subsurface scatter & backlit emerald crest scatter
-  vec3 subDeep = vec3(0.004, 0.018, 0.022);   // ~#031A1D linear
-  vec3 subTeal = vec3(0.008, 0.155, 0.168);   // ~#0B6F73 linear
-  vec3 crestScatter = vec3(0.014, 0.258, 0.287); // ~#1E8C93 linear
+  // Deep teal-green body. The distance stays dark so the glitter path can read.
+  vec3 subDeep = vec3(0.001, 0.020, 0.018);
+  vec3 subTeal = vec3(0.004, 0.085, 0.062);
+  vec3 crestScatter = vec3(0.012, 0.16, 0.12);
   float depthFactor = clamp(ndotv, 0.0, 1.0);
   vec3 subsurface = mix(subDeep, subTeal, pow(1.0 - depthFactor, 2.0));
   float sunBack = max(dot(N, -sDir), 0.0) * smoothstep(0.0, 0.22, vHeight);
-  subsurface += crestScatter * sunBack * 0.6;
+  subsurface += crestScatter * sunBack * 0.35;
 
   vec3 R = reflect(-V, N);
-  R.y = max(0.008, R.y);
+  R.y = max(0.02, R.y);
   vec3 skyCol = evalSkyRefl(normalize(R), sDir);
 
   vec3 col = mix(subsurface, skyCol, fresnel);
 
-  // Tight specular sun glitter path + broad warm sheen
-  float specTight = pow(max(dot(R, sDir), 0.0), 900.0) * 9.0;
-  float specBroad = pow(max(dot(R, sDir), 0.0), 60.0) * 0.25;
-  col += vec3(1.0, 0.90, 0.72) * (specTight + specBroad);
+  // Narrow glitter under the sun. A wide sheen was reading as a milky sheet.
+  float sunRefl = max(dot(R, sDir), 0.0);
+  float specTight = pow(sunRefl, 2400.0) * 36.0;
+  float specGlint = pow(sunRefl, 280.0) * 1.15;
+  col += vec3(1.45, 1.32, 1.05) * (specTight + specGlint);
 
-  // Foam on sharp wave crests broken by multi-scale fbm noise
-  if (vJacobian < 0.35) {
-    float fNoise = fbmO(vWorldPos.xz * 1.4 + uTime * 0.2);
-    float foam = smoothstep(0.35, 0.05, vJacobian) * smoothstep(0.35, 0.72, fNoise);
-    col = mix(col, vec3(0.80, 0.89, 0.87), foam * 0.8);
+  if (vJacobian < 0.32) {
+    float fNoise = fbmO(vWorldPos.xz * 2.2 + uTime * 0.25);
+    float foam = smoothstep(0.32, 0.04, vJacobian) * smoothstep(0.4, 0.75, fNoise);
+    col = mix(col, vec3(0.78, 0.86, 0.84), foam * 0.72);
   }
 
-  // Horizon distance haze past 25 m
+  // Broken foam only on the waterline, plus a short wake behind the hull.
+  if (uHullR > 0.05) {
+    vec2 rel = vWorldPos.xz - uBoatXZ;
+    float bd = length(rel);
+    float band = smoothstep(uHullR - 0.02, uHullR + 0.04, bd) * smoothstep(uHullR + 0.7, uHullR + 0.02, bd);
+    float bits = fbmO(rel * 7.5 + vec2(uTime * 0.22, -uTime * 0.08));
+    float broken = smoothstep(0.42, 0.78, bits);
+    float falloff = exp(-max(bd - uHullR, 0.0) * 4.4);
+    float foamA = band * broken * falloff;
+    vec2 side = vec2(-uWakeDir.y, uWakeDir.x);
+    float along = dot(rel, uWakeDir);
+    float across = abs(dot(rel, side));
+    float wake = smoothstep(0.02, 0.28, along) * smoothstep(2.6, 0.35, along) * smoothstep(0.62, 0.04, across);
+    float wakeN = 0.45 + 0.55 * fbmO(rel * 2.1 - uWakeDir * uTime * 0.18);
+    foamA = max(foamA, wake * wakeN * 0.22);
+    col = mix(col, vec3(0.84, 0.90, 0.88), clamp(foamA, 0.0, 1.0));
+  }
+
   float dist = length(uCamPos - vWorldPos);
-  float haze = smoothstep(25.0, 140.0, dist);
-  col = mix(col, vec3(0.33, 0.25, 0.15), haze * 0.55);
+  float graz = pow(1.0 - ndotv, 1.8);
+  col = mix(col, vec3(0.24, 0.25, 0.26), smoothstep(0.35, 0.92, graz) * smoothstep(3.0, 36.0, dist));
 
   gl_FragColor = vec4(col, 1.0);
 }

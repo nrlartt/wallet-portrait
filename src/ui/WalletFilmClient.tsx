@@ -133,12 +133,19 @@ export function WalletFilmClient({
     )
   }
 
+  const sampleMismatch = story.address !== address
+
   return (
     <div
       className="transition-opacity duration-400"
       style={{ opacity: revealReady ? 1 : 0 }}
     >
       <Player story={story} />
+      {sampleMismatch && (
+        <div className="pointer-events-none fixed bottom-4 left-1/2 z-40 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-[11px] tracking-wide text-white/90">
+          Sample data · recorded wallet {story.address.slice(0, 4)}…{story.address.slice(-4)} · no live CoinGecko key
+        </div>
+      )}
     </div>
   )
 }

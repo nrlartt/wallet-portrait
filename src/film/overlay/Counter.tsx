@@ -38,7 +38,7 @@ export function Counter({ story }: { story: StoryJSON }) {
     return () => {
       tween.kill()
     }
-  }, [entry.value, reducedMotion, sceneId])
+  }, [entry.value, reducedMotion, sceneId, story.address])
 
   const renderedNum =
     entry.value === null
@@ -47,10 +47,10 @@ export function Counter({ story }: { story: StoryJSON }) {
         ? Math.round(entry.value).toLocaleString('en-US')
         : displayNum
 
-  const posStyle =
-    aspect === '9:16'
-      ? { top: 'var(--safe-top)', right: 'var(--safe-x)' }
-      : { bottom: '5.5%', right: '6.25%' }
+  const posStyle = {
+    bottom: aspect === '9:16' ? '4.5%' : '5.5%',
+    right: aspect === '9:16' ? '7%' : '6.25%',
+  }
 
   return (
     <div

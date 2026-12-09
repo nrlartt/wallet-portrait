@@ -8,11 +8,12 @@ import { getSceneById } from '../timeline'
 export function Footer({ story }: { story: StoryJSON }) {
   const sceneId = useFilmStore(s => s.sceneId)
   const sceneLocalTime = useFilmStore(s => s.sceneLocalTime)
-  const playing = useFilmStore(s => s.playing)
   const sceneDef = getSceneById(sceneId)
 
+  // Attribution sits on the end screen only. Showing it on every pause painted a
+  // dashboard line across the picture (and across every seek/screenshot).
   const onEndScreen = sceneId === 'signature' && sceneLocalTime >= 13.5
-  const visible = !playing || onEndScreen
+  const visible = onEndScreen
   const isDarkSurface = sceneDef.isDark || (sceneId === 'report' && sceneLocalTime >= 10.5)
 
   return (

@@ -2,8 +2,9 @@
 
 import { useMemo } from 'react'
 import type { StoryJSON } from '@/src/story/types'
-import { ioExpo, k, out3 } from '../../ease'
+import { k, out3 } from '../../ease'
 import { useFilmStore } from '../../store'
+import { useSceneLocal } from '../../useSceneLocal'
 import { mapDeepData } from './mapping'
 
 /**
@@ -11,7 +12,7 @@ import { mapDeepData } from './mapping'
  * Snell's window & caustics (no glass card or blur), with a portal-in salmon reveal at 7.4..9.0s.
  */
 export function DeepOverlay2D({ story }: { story: StoryJSON }) {
-  const localTime = useFilmStore(s => s.sceneLocalTime)
+  const localTime = useSceneLocal('deep')
   const aspect = useFilmStore(s => s.aspect)
   const reducedMotion = useFilmStore(s => s.reducedMotion)
 
@@ -20,9 +21,7 @@ export function DeepOverlay2D({ story }: { story: StoryJSON }) {
   const enterP = reducedMotion ? 1 : k(localTime, 0.4, 1.3, out3)
   const subP = reducedMotion ? 1 : k(localTime, 2.2, 3.1, out3)
 
-  // Portal-in rounded salmon card reveal over 7.4 -> 9.0s cleanly matching #gauge ground (#F9B9A7)
-  const portalP = reducedMotion ? (localTime >= 8.6 ? 1 : 0) : k(localTime, 7.4, 9.0, ioExpo)
-  const fadeText = portalP > 0.25 ? Math.max(0, 1 - (portalP - 0.25) / 0.35) : 1
+  const fadeText = 1
 
   const headSize =
     aspect === '9:16'
@@ -99,23 +98,6 @@ export function DeepOverlay2D({ story }: { story: StoryJSON }) {
         )}
       </div>
 
-      {/* Portal-in rounded salmon sheet expanding smoothly into #gauge (#F9B9A7) */}
-      {portalP > 0.005 && (
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 z-30 flex items-center justify-center"
-        >
-          <div
-            style={{
-              width: `${(8 + portalP * 112).toFixed(1)}%`,
-              height: `${(8 + portalP * 112).toFixed(1)}%`,
-              borderRadius: `${Math.max(0, Math.round((1 - portalP) * 48))}px`,
-              backgroundColor: '#F9B9A7',
-              boxShadow: '0 20px 60px rgba(0, 0, 0, 0.35)',
-            }}
-          />
-        </div>
-      )}
     </div>
   )
 }

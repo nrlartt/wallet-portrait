@@ -5,15 +5,22 @@ import { COLORS } from '@/src/config/constants'
 import type { StoryJSON } from '@/src/story/types'
 import { k, out3 } from '../../ease'
 import { useFilmStore } from '../../store'
+import { useSceneLocal } from '../../useSceneLocal'
 import { oceanHudLatest, subscribeOceanHud, type OceanHudSnapshot } from '../OceanWorld'
 import { mapSurfaceData } from './mapping'
+
+function clipLabel(value: string, max: number): string {
+  const clean = value.trim()
+  if (clean.length <= max) return clean
+  return `${clean.slice(0, max - 1)}…`
+}
 
 /**
  * Pure G2 light display headlines directly on the picture (no dark boxes or blur scrims),
  * 3 px cyan meniscus line near 38% from top, and <= 5 boxless Geist Mono 14 px labels.
  */
 export function SurfaceOverlay2D({ story }: { story: StoryJSON }) {
-  const localTime = useFilmStore(s => s.sceneLocalTime)
+  const localTime = useSceneLocal('surface')
   const aspect = useFilmStore(s => s.aspect)
   const reducedMotion = useFilmStore(s => s.reducedMotion)
 
@@ -114,7 +121,7 @@ export function SurfaceOverlay2D({ story }: { story: StoryJSON }) {
                 textShadow: '0 1px 10px rgba(0, 12, 16, 0.65)',
               }}
             >
-              {lbl.symbol} {lbl.valueDisplay}
+              {clipLabel(lbl.symbol, 12)} {lbl.valueDisplay}
             </div>
             <div
               className="mx-auto"

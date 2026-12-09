@@ -4,6 +4,7 @@ import { useEffect, useMemo } from 'react'
 import type { StoryJSON } from '@/src/story/types'
 import { smoother } from '../../ease'
 import { useFilmStore } from '../../store'
+import { useSceneLocal } from '../../useSceneLocal'
 import { SCENES } from '../../timeline'
 import { clamp01 } from '../../utils/color'
 import { getPaperGrainDataUrl, PRINT_PALETTE } from '../../utils/paperGrain'
@@ -71,7 +72,7 @@ function miniGearPath(cx: number, cy: number, r: number, teeth: number): string 
 
 export function GaugeScene2D({ story }: { story: StoryJSON }) {
   const sceneId = useFilmStore(s => s.sceneId)
-  const localTime = useFilmStore(s => s.sceneLocalTime)
+  const localTime = useSceneLocal('gauge')
   const masterTime = useFilmStore(s => s.masterTime)
   const aspect = useFilmStore(s => s.aspect)
   const reducedMotion = useFilmStore(s => s.reducedMotion)
@@ -219,8 +220,8 @@ export function GaugeScene2D({ story }: { story: StoryJSON }) {
         y: (layout.cardY / layout.vbH) * 100 - 0.8,
         w: (layout.cardW / layout.vbW) * 100 + 1.2,
         h: (layout.cardH / layout.vbH) * 100 + 1.6,
-        label: 'Gears',
-        showLabel: true,
+        label: '',
+        showLabel: false,
         fill: false,
         thickness: 2.2,
         visible: true,

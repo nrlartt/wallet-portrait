@@ -41,41 +41,49 @@ float fbm(vec2 p) {
 }
 
 void main() {
-  // Reference look ("Anchor" scene): slate storm ceiling, warm cream horizon band,
-  // HDR sun disc that is the ONLY thing bright enough to bloom. All values LINEAR.
+  // Cool blue-grey storm. Clouds are sampled in angular space so the horizon
+  // does not stretch into a torn horizontal band. Values are LINEAR.
   vec3 dir = normalize(vWorldDir);
   vec3 sDir = normalize(uSunDir);
-  float h = clamp(dir.y, 0.0, 1.0);
+  float h = dir.y;
   float sunAlign = max(dot(dir, sDir), 0.0);
 
-  vec3 cHorizon = vec3(0.62, 0.50, 0.33);    // warm cream haze
-  vec3 cLow     = vec3(0.30, 0.29, 0.27);    // dusty grey
-  vec3 cZenith  = vec3(0.045, 0.060, 0.080); // slate storm ceiling
-  vec3 sky = mix(cHorizon, cLow, smoothstep(0.0, 0.10, h));
-  sky = mix(sky, cZenith, smoothstep(0.08, 0.55, h));
+  vec3 belowCol = vec3(0.006, 0.032, 0.034);
+  vec3 cHorizon = vec3(0.20, 0.22, 0.24);
+  vec3 cLow     = vec3(0.045, 0.058, 0.078);
+  vec3 cZenith  = vec3(0.012, 0.018, 0.034);
+  float elev = max(h, 0.0);
+  vec3 sky = mix(cHorizon, cLow, smoothstep(0.0, 0.11, elev));
+  sky = mix(sky, cZenith, smoothstep(0.05, 0.48, elev));
 
-  // Two stretched cloud layers on a virtual plane, darker underside, lit rims toward sun
-  float planeY = max(0.035, dir.y);
-  vec2 uv = dir.xz / planeY;
-  vec2 drift = vec2(uTime * 0.010, uTime * 0.004);
-  float c1 = fbm(uv * vec2(0.55, 1.6) + drift);
-  float c2 = fbm(uv * vec2(1.3, 3.2) - drift * 1.7 + 7.3);
-  float dens = smoothstep(0.38, 0.80, c1 * 0.65 + c2 * 0.45);
-  dens *= smoothstep(0.015, 0.16, dir.y);
-  float rim = pow(sunAlign, 6.0) * smoothstep(0.25, 0.65, c2);
-  vec3 cloudDark = vec3(0.030, 0.036, 0.046);
-  vec3 cloudLit  = vec3(0.80, 0.66, 0.46);
-  vec3 cloudCol = mix(cloudDark, cloudLit, clamp(rim * 1.6 + pow(sunAlign, 18.0), 0.0, 1.0));
+  // Warmth stays in a small disc around the low sun.
+  float sunBand = pow(sunAlign, 14.0) * smoothstep(0.12, 0.0, elev);
+  sky = mix(sky, vec3(0.55, 0.46, 0.32), sunBand * 0.38);
+
+  // Elevation has to be in the cloud domain. Sampling only dir.xz paints
+  // a constant value down every vertical column, which reads as streaks.
+  vec2 cuv = vec2(dir.x * 2.6 + dir.z * 0.45, dir.z * 1.7 + dir.y * 3.4);
+  vec2 drift = vec2(uTime * 0.012, uTime * 0.004);
+  float c1 = fbm(cuv + drift);
+  float c2 = fbm(cuv * 1.9 - drift * 1.7 + 5.1);
+  float dens = smoothstep(0.50, 0.84, c1 * 0.62 + c2 * 0.48);
+  dens *= smoothstep(0.0, 0.09, h);
+  dens *= smoothstep(0.78, 0.30, h);
+  float rim = pow(sunAlign, 8.0);
+  vec3 cloudDark = vec3(0.03, 0.036, 0.048);
+  vec3 cloudLit = vec3(0.55, 0.58, 0.62);
+  vec3 cloudCol = mix(cloudDark, cloudLit, clamp(rim * 1.1, 0.0, 1.0));
   sky = mix(sky, cloudCol, dens * 0.92);
 
-  // Sun: wide warm glow + tight HDR disc (> 1.0 so only it blooms)
-  sky += vec3(1.0, 0.78, 0.50) * (pow(sunAlign, 8.0) * 0.35 + pow(sunAlign, 64.0) * 0.9);
-  float disc = smoothstep(0.99935, 0.9997, sunAlign);
-  sky = mix(sky, vec3(9.0, 8.2, 6.6), disc);
+  sky += vec3(1.25, 1.02, 0.68) * pow(sunAlign, 36.0) * 1.6;
+  float disc = smoothstep(0.9965, 0.9992, sunAlign);
+  sky = mix(sky, vec3(10.0, 8.6, 6.2), disc);
 
-  if (dir.y < -0.005) {
-    sky = mix(vec3(0.010, 0.060, 0.070), vec3(0.004, 0.030, 0.040), clamp(-dir.y * 4.0, 0.0, 1.0));
-  }
+  float above = smoothstep(-0.02, 0.055, h);
+  sky = mix(belowCol, sky, above);
+  // Break the 8-bit bands that show up as vertical strips in a smooth gradient.
+  float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+  sky += (dither - 0.5) * 0.008;
   gl_FragColor = vec4(sky, 1.0);
 }
 `

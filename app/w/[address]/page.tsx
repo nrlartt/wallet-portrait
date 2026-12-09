@@ -27,16 +27,16 @@ export async function generateMetadata({
     : `/api/og/${address}`
   return {
     title: `Wallet Portrait \u00B7 ${short}`,
-    description: `90-second on-chain film for Solana wallet ${short}.`,
+    description: `112-second on-chain film for Solana wallet ${short}.`,
     openGraph: {
       title: `Wallet Portrait \u00B7 ${short}`,
-      description: `90-second on-chain film for Solana wallet ${short}.`,
+      description: `112-second on-chain film for Solana wallet ${short}.`,
       images: [{ url: ogUrl, width: 1200, height: 630 }],
     },
     twitter: {
       card: 'summary_large_image',
       title: `Wallet Portrait \u00B7 ${short}`,
-      description: `90-second on-chain film for Solana wallet ${short}.`,
+      description: `112-second on-chain film for Solana wallet ${short}.`,
       images: [ogUrl],
     },
   }
@@ -61,7 +61,21 @@ async function resolveCachedOrFixture(address: string): Promise<StoryJSON | null
         // continue
       }
     }
-    return null
+    // No key and no matching capture: still play a film, and say it is sample data.
+    try {
+      const parsed = JSON.parse(await readFile(path.join(dir, 'wallet-degen.json'), 'utf8')) as WalletData
+      const story = buildStory(
+        { ...parsed, sources: { ...parsed.sources, plan: 'fixtures' } },
+        { now: parsed.fetchedAt },
+      )
+      story.meta.warnings = [
+        ...story.meta.warnings,
+        'Sample data: no live CoinGecko key for this address, so the recorded degen wallet is shown.',
+      ]
+      return story
+    } catch {
+      return null
+    }
   }
 
   const cached = await getFreshCache<{ story: StoryJSON; wallet: WalletData }>(`story:v1:${address}`)

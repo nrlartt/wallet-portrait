@@ -5,7 +5,6 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import type { StoryJSON } from '@/src/story/types'
-import { ReportFall3D } from './scenes/00-report'
 import { TowerScene3D } from './scenes/01-tower'
 import { SignatureScene3D } from './scenes/08-signature'
 import { OceanWorld } from './scenes/OceanWorld'
@@ -54,27 +53,23 @@ function PerfMonitorBridge() {
   return null
 }
 
+export type StageWorld = 'tower' | 'ocean' | 'signature'
+
 function SceneMount({
   story,
   masterTimeRef,
+  world,
 }: {
   story: StoryJSON
   masterTimeRef: React.MutableRefObject<number>
+  world: StageWorld
 }) {
-  const sceneId = useFilmStore(s => s.sceneId)
-  const sceneLocalTime = useFilmStore(s => s.sceneLocalTime)
-  const showReport3D = sceneId === 'report' && sceneLocalTime >= 10.6
-  const showTower3D = sceneId === 'tower'
-  const showOcean3D = sceneId === 'boat' || sceneId === 'surface' || sceneId === 'deep'
-  const showSignature3D = sceneId === 'signature'
-
   return (
     <>
       <PerfMonitorBridge />
-      {showReport3D && <ReportFall3D masterTimeRef={masterTimeRef} />}
-      {showTower3D && <TowerScene3D story={story} masterTimeRef={masterTimeRef} />}
-      {showOcean3D && <OceanWorld story={story} masterTimeRef={masterTimeRef} />}
-      {showSignature3D && <SignatureScene3D story={story} masterTimeRef={masterTimeRef} />}
+      {world === 'tower' && <TowerScene3D story={story} masterTimeRef={masterTimeRef} />}
+      {world === 'ocean' && <OceanWorld story={story} masterTimeRef={masterTimeRef} />}
+      {world === 'signature' && <SignatureScene3D story={story} masterTimeRef={masterTimeRef} />}
     </>
   )
 }
@@ -82,14 +77,14 @@ function SceneMount({
 export default function Stage3D({
   story,
   masterTimeRef,
+  world,
 }: {
   story: StoryJSON
   masterTimeRef: React.MutableRefObject<number>
+  world: StageWorld
 }) {
   const gpuTier = useFilmStore(s => s.gpuTier)
   const declineTier = useFilmStore(s => s.declineTier)
-  const sceneId = useFilmStore(s => s.sceneId)
-  const sceneLocalTime = useFilmStore(s => s.sceneLocalTime)
 
   const [tabVisible, setTabVisible] = useState(true)
 
@@ -99,30 +94,16 @@ export default function Stage3D({
     return () => document.removeEventListener('visibilitychange', onVis)
   }, [])
 
-  const is3DSceneActive =
-    (sceneId === 'report' && sceneLocalTime >= 10.6) ||
-    sceneId === 'tower' ||
-    sceneId === 'boat' ||
-    sceneId === 'surface' ||
-    sceneId === 'deep' ||
-    sceneId === 'signature'
-
   const dpr: [number, number] | number =
     gpuTier === 'high' ? [1, 2] : gpuTier === 'medium' ? [1, 1.5] : 1
 
   return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-0 z-10"
-      style={{
-        opacity: is3DSceneActive ? 1 : 0,
-      }}
-    >
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0">
       <Canvas
         dpr={dpr}
         flat={false}
         shadows={gpuTier === 'low' ? false : 'soft'}
-        frameloop={tabVisible && is3DSceneActive ? 'always' : 'demand'}
+        frameloop={tabVisible ? 'always' : 'demand'}
         gl={{
           antialias: false,
           powerPreference: 'high-performance',
@@ -138,7 +119,7 @@ export default function Stage3D({
       >
         <PerformanceMonitor onDecline={() => declineTier()} flipflops={3} />
         <AdaptiveDpr />
-        <SceneMount story={story} masterTimeRef={masterTimeRef} />
+        <SceneMount story={story} masterTimeRef={masterTimeRef} world={world} />
       </Canvas>
     </div>
   )

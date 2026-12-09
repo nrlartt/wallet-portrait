@@ -4,6 +4,7 @@ import { useEffect, useMemo } from 'react'
 import type { StoryJSON } from '@/src/story/types'
 import { smoother } from '../../ease'
 import { type AspectRatio, useFilmStore } from '../../store'
+import { useSceneLocal } from '../../useSceneLocal'
 import { SCENES } from '../../timeline'
 import { getPaperGrainDataUrl, PRINT_PALETTE } from '../../utils/paperGrain'
 import { buildGearPath, solveMeshedRotation } from './gearPath'
@@ -125,7 +126,7 @@ function buildLayout(aspect: AspectRatio): GearsAspectLayout {
 
 export function GearsScene2D({ story }: { story: StoryJSON }) {
   const aspect = useFilmStore(s => s.aspect)
-  const localT = useFilmStore(s => s.sceneLocalTime)
+  const localT = useSceneLocal('gears')
   const masterTime = useFilmStore(s => s.masterTime)
   const reducedMotion = useFilmStore(s => s.reducedMotion)
   const setSelectionBox = useFilmStore(s => s.setSelectionBox)
@@ -538,7 +539,7 @@ export function GearsScene2D({ story }: { story: StoryJSON }) {
                         fontWeight={600}
                         fontSize={11}
                       >
-                        {item.symbol}
+                        {item.symbol.length > 4 ? item.symbol.slice(0, 4) : item.symbol}
                       </text>
                     </g>
                   )

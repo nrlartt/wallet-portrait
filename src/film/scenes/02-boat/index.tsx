@@ -4,7 +4,14 @@ import { useMemo } from 'react'
 import type { StoryJSON } from '@/src/story/types'
 import { k, out3, in2 } from '../../ease'
 import { useFilmStore } from '../../store'
+import { useSceneLocal } from '../../useSceneLocal'
 import { mapBoatData } from './mapping'
+
+function fitSymbol(symbol: string): string {
+  const clean = symbol.trim()
+  if (clean.length <= 16) return clean
+  return `${clean.slice(0, 14)}…`
+}
 
 /**
  * Pure G2 light display typography directly on the picture (Unbounded 300 80 px @1920),
@@ -12,7 +19,7 @@ import { mapBoatData } from './mapping'
  */
 export function BoatOverlay2D({ story }: { story: StoryJSON }) {
   const aspect = useFilmStore(s => s.aspect)
-  const localTime = useFilmStore(s => s.sceneLocalTime)
+  const localTime = useSceneLocal('boat')
   const reducedMotion = useFilmStore(s => s.reducedMotion)
 
   const mapped = useMemo(() => mapBoatData(story), [story])
@@ -30,8 +37,8 @@ export function BoatOverlay2D({ story }: { story: StoryJSON }) {
 
   const headSize =
     aspect === '9:16'
-      ? 'clamp(28px, calc(62 / 1080 * 100cqw), 62px)'
-      : 'clamp(28px, calc(80 / 1920 * 100cqw), 80px)'
+      ? 'clamp(24px, calc(48 / 1080 * 100cqw), 48px)'
+      : 'clamp(24px, calc(64 / 1920 * 100cqw), 64px)'
 
   const subSize =
     aspect === '9:16'
@@ -44,10 +51,10 @@ export function BoatOverlay2D({ story }: { story: StoryJSON }) {
       <div
         className="absolute"
         style={{
-          top: aspect === '9:16' ? '14%' : '18.5%',
+          top: aspect === '9:16' ? '6%' : '7%',
           left: '6.25%',
-          right: aspect === '9:16' ? '6.25%' : 'auto',
-          maxWidth: aspect === '9:16' ? 'none' : '58%',
+          right: aspect === '9:16' ? '38%' : 'auto',
+          maxWidth: aspect === '9:16' ? 'none' : '42%',
           opacity: b1Alpha,
           transform: `translateY(${b1Offset.toFixed(1)}px)`,
           color: '#FFFFFF',
@@ -73,7 +80,7 @@ export function BoatOverlay2D({ story }: { story: StoryJSON }) {
             <>
               Your anchor is
               <br />
-              {mapped.symbol}.
+              {fitSymbol(mapped.symbol)}.
             </>
           )}
         </h2>
@@ -83,10 +90,10 @@ export function BoatOverlay2D({ story }: { story: StoryJSON }) {
       <div
         className="absolute"
         style={{
-          top: aspect === '9:16' ? '14%' : '18.5%',
+          top: aspect === '9:16' ? '6%' : '7%',
           left: '6.25%',
-          right: aspect === '9:16' ? '6.25%' : 'auto',
-          maxWidth: aspect === '9:16' ? 'none' : '58%',
+          right: aspect === '9:16' ? '38%' : 'auto',
+          maxWidth: aspect === '9:16' ? 'none' : '46%',
           opacity: b2Alpha,
           transform: `translateY(${b2Offset.toFixed(1)}px)`,
           color: '#FFFFFF',

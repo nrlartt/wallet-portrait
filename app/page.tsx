@@ -22,7 +22,7 @@ export default function HomePage() {
       <div className="mx-auto flex min-h-screen max-w-6xl flex-col justify-between px-6 py-10 md:px-10 md:py-14">
         <header className="flex items-center justify-between text-xs text-[#C7C7C7]">
           <span className="font-mono tracking-wide text-white">WALLET PORTRAIT</span>
-          <span>Solana &middot; 90-second film</span>
+          <span>Solana &middot; 112-second film</span>
         </header>
 
         <section className="my-12 grid items-center gap-12 lg:grid-cols-[1.15fr_0.85fr]">
@@ -38,7 +38,7 @@ export default function HomePage() {
               Your wallet, as a film.
             </h1>
             <p className="mt-5 max-w-xl text-lg text-[#C7C7C7] md:text-xl" style={{ lineHeight: 1.5 }}>
-              Paste any Solana address. Get a 90-second film about what you hold, what you forgot,
+              Paste any Solana address. Get a 112-second film about what you hold, what you forgot,
               and how you trade, made from real on-chain data.
             </p>
 
@@ -77,7 +77,7 @@ export default function HomePage() {
                 </span>
               </div>
               <p className="mt-4 text-xs text-[#595959]">
-                90 seconds &middot; 16:9 / 1:1 / 9:16 &middot; Export PNG or MP4
+                112 seconds &middot; 16:9 / 1:1 / 9:16 &middot; Export PNG or MP4
               </p>
             </div>
             <div className="absolute bottom-4 right-5 text-right font-mono text-sm font-semibold text-[#111111]">
