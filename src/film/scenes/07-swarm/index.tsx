@@ -406,7 +406,7 @@ export function SwarmScene2D({ story }: { story: StoryJSON }) {
                   fontSize={14}
                   fontWeight={600}
                 >
-                  {`${lbl.symbol} ${lbl.shareLabel}`}
+                  {`${lbl.symbol.length > 14 ? `${lbl.symbol.slice(0, 12)}…` : lbl.symbol} ${lbl.shareLabel}`}
                 </text>
               </g>
             ))}

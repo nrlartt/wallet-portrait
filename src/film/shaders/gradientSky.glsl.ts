@@ -15,7 +15,7 @@ varying vec3 vWorldDir;
 
 void main() {
   float h = clamp(normalize(vWorldDir).y, 0.0, 1.0);
-  float t = smoothstep(0.0, 0.6, h);
+  float t = smoothstep(0.0, 0.32, h);
   vec3 col = mix(uHorizonColor, uZenithColor, t);
   gl_FragColor = vec4(col, uOpacity);
 }

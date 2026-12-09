@@ -94,11 +94,17 @@ export function drawAgendaChartSlide(
   canvas: HTMLCanvasElement,
   curvePoints: Array<{ usd: number }>,
   sansFamily: string,
+  mode: 'excel' | 'portrait' = 'excel',
 ): void {
   canvas.width = 1600
   canvas.height = 900
   const ctx = canvas.getContext('2d')
   if (!ctx) return
+
+  if (mode === 'portrait') {
+    drawPortraitChart(ctx, curvePoints, sansFamily)
+    return
+  }
 
   ctx.fillStyle = '#FFFFFF'
   ctx.fillRect(0, 0, 1600, 900)
@@ -154,4 +160,77 @@ export function drawAgendaChartSlide(
     else ctx.lineTo(x, y)
   })
   ctx.stroke()
+}
+
+/**
+ * Clean white chart printed on the tower slide: hairline grid, red 30-day curve.
+ * Same numbers as the Excel slide, drawn like the sunrise reference plate.
+ */
+function drawPortraitChart(
+  ctx: CanvasRenderingContext2D,
+  curvePoints: Array<{ usd: number }>,
+  sansFamily: string,
+): void {
+  ctx.fillStyle = '#F7F4EE'
+  ctx.fillRect(0, 0, 1600, 900)
+
+  ctx.fillStyle = '#1A1C22'
+  ctx.font = `500 54px ${sansFamily}, Arial, sans-serif`
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'top'
+  ctx.fillText('30-day value', 120, 78)
+
+  ctx.fillStyle = '#8A8175'
+  ctx.font = `400 26px ${sansFamily}, Arial, sans-serif`
+  ctx.fillText('Priced holdings · linear scale', 120, 148)
+
+  const px = 150
+  const py = 230
+  const pw = 1280
+  const ph = 520
+
+  ctx.strokeStyle = 'rgba(26, 28, 34, 0.10)'
+  ctx.lineWidth = 2
+  for (let i = 0; i <= 4; i++) {
+    const gy = py + (i / 4) * ph
+    ctx.beginPath()
+    ctx.moveTo(px, gy)
+    ctx.lineTo(px + pw, gy)
+    ctx.stroke()
+  }
+
+  const pts = curvePoints.length >= 2 ? curvePoints : [{ usd: 1 }, { usd: 1 }]
+  const minV = Math.min(...pts.map(p => p.usd))
+  const maxV = Math.max(...pts.map(p => p.usd), minV + 1)
+
+  ctx.fillStyle = '#8A8175'
+  ctx.font = '400 22px Arial, sans-serif'
+  ctx.textAlign = 'right'
+  const topLabel = maxV >= 1000 ? `$${Math.round(maxV).toLocaleString('en-US')}` : `$${maxV.toFixed(0)}`
+  const botLabel = minV >= 1000 ? `$${Math.round(minV).toLocaleString('en-US')}` : `$${minV.toFixed(0)}`
+  ctx.fillText(topLabel, px - 16, py - 8)
+  ctx.fillText(botLabel, px - 16, py + ph - 8)
+
+  ctx.strokeStyle = '#E5372A'
+  ctx.lineWidth = 8
+  ctx.lineJoin = 'round'
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  const coords: Array<{ x: number; y: number }> = []
+  pts.forEach((p, i) => {
+    const x = px + (i / (pts.length - 1)) * pw
+    const y = py + ph - ((p.usd - minV) / (maxV - minV)) * ph * 0.86 - ph * 0.06
+    coords.push({ x, y })
+    if (i === 0) ctx.moveTo(x, y)
+    else ctx.lineTo(x, y)
+  })
+  ctx.stroke()
+
+  const last = coords[coords.length - 1]
+  if (last) {
+    ctx.fillStyle = '#E5372A'
+    ctx.beginPath()
+    ctx.arc(last.x, last.y, 10, 0, Math.PI * 2)
+    ctx.fill()
+  }
 }

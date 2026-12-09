@@ -538,7 +538,7 @@ export function GearsScene2D({ story }: { story: StoryJSON }) {
                         fontWeight={600}
                         fontSize={11}
                       >
-                        {item.symbol}
+                        {item.symbol.length > 4 ? item.symbol.slice(0, 4) : item.symbol}
                       </text>
                     </g>
                   )

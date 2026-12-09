@@ -122,10 +122,12 @@ export function OceanWorld({
     else if (sceneId === 'deep') setDebugMapping(deepMap.debugText)
   }, [sceneId, boatMap.debugText, surfMap.debugText, deepMap.debugText, setDebugMapping])
 
-  // Sun direction behind & slightly right of the boat
+  // Low sun, left of the boat, so the glitter path sits in the left half of frame.
+  // Wallet 24h change still moves the disc, but it stays on the horizon.
   const sunDirVec = useMemo(() => {
-    const elev = THREE.MathUtils.degToRad(boatMap.sunElevDeg)
-    const azim = THREE.MathUtils.degToRad(-164)
+    const elevDeg = Math.min(8, Math.max(5.5, boatMap.sunElevDeg * 0.12 + 5.8))
+    const elev = THREE.MathUtils.degToRad(elevDeg)
+    const azim = THREE.MathUtils.degToRad(-168)
     return new THREE.Vector3(
       Math.cos(elev) * Math.sin(azim),
       Math.sin(elev),
@@ -182,6 +184,7 @@ export function OceanWorld({
   })
   const lastSelKeyRef = useRef('')
   const lastHudEmitRef = useRef(0)
+  const bubbleDummyRef = useRef(new THREE.Object3D())
 
   const skyUniforms = useMemo(
     () => ({
@@ -558,12 +561,18 @@ export function OceanWorld({
     const boatWorldVisible = boatMap.variant !== 'empty' || tMaster >= 42
     if (boatGroupRef.current) {
       boatGroupRef.current.visible = boatWorldVisible
-      boatGroupRef.current.position.set(0, bobY, 0)
-      boatGroupRef.current.rotation.set(rollRad, 0, pitchRad)
+      // Right third of a 16:9 frame. Portrait keeps the boat centred and lower.
+      // Keep the hero large on the right during #boat, then ease back so #surface can frame it.
+      const onBoat = tMaster < 42
+      const boatX = isPortrait ? 0.15 : onBoat ? 1.55 : 0.25
+      const boatScale = isPortrait ? 1.45 : onBoat ? 1.85 : 1.05
+      boatGroupRef.current.position.set(boatX, bobY, isPortrait ? 0.35 : onBoat ? 0.15 : 0)
+      boatGroupRef.current.scale.setScalar(boatScale)
+      boatGroupRef.current.rotation.set(rollRad, isPortrait ? 0.12 : onBoat ? 0.55 : 0.2, pitchRad)
     }
     if (boatHullMatRef.current) {
       const sunFacing = Math.max(0, sunDirVec.dot(cam.getWorldDirection(_lookVec).negate()))
-      boatHullMatRef.current.emissiveIntensity = 0.05 + 0.1 * sunFacing
+      boatHullMatRef.current.emissiveIntensity = 0.14 + 0.12 * sunFacing
     }
 
     // Ladder unfurls smoothly around boat beat 2 -> #surface boundary
@@ -687,7 +696,7 @@ export function OceanWorld({
 
     if (bubblesMeshRef.current && showShafts) {
       const bubbleCount = gpuTier === 'high' ? 84 : 36
-      const dummyObj = new THREE.Object3D()
+      const dummyObj = bubbleDummyRef.current
       for (let i = 0; i < bubbleCount; i++) {
         const bx = ((i * 73) % 100) / 100 * 14 - 7
         const bz = (((i * 41) % 100) / 100) * 10 - 6.5
@@ -713,29 +722,28 @@ export function OceanWorld({
     let rollCam = 0
 
     if (tMaster < 42) {
-      // #boat (local 0..14s): boat on right third, horizon 55-60% down from top
+      // #boat (local 0..14s): large paper boat on the right third, horizon ~58% down.
       const local = Math.max(0, tMaster - 28)
       const seaY = reducedMotion ? 0 : evalGerstnerHeight(0, 0, waveT, waveSeverity) * 0.35
       if (local < 12.2) {
         const p2 = reducedMotion ? 1 : k(local, 5.5, 11.2, smoother)
-        fov = isPortrait ? 44 : lerp(32, 40, p2)
-        const baseX = isPortrait ? 0.0 : -1.55
-        cx = (isPortrait ? 0 : -1.85) + (reducedMotion ? 0 : Math.sin(local * 0.11) * 0.25)
-        cy = seaY + (isPortrait ? 1.1 : 1.02)
-        cz = lerp(isPortrait ? 10.8 : 10.2, isPortrait ? 9.8 : 9.6, p2)
-        lx = isPortrait ? 0 : baseX + lerp(0, 0.22, p2)
-        ly = seaY + (isPortrait ? 0.65 : 1.32)
-        lz = 0
+        fov = isPortrait ? 46 : lerp(33, 37, p2)
+        cx = (isPortrait ? 0.05 : -0.42) + (reducedMotion ? 0 : Math.sin(local * 0.11) * 0.12)
+        cy = seaY + (isPortrait ? 0.95 : 0.82)
+        cz = lerp(isPortrait ? 8.6 : 7.7, isPortrait ? 7.8 : 6.9, p2)
+        lx = isPortrait ? 0.1 : 0.28
+        ly = seaY + (isPortrait ? 0.42 : 0.46)
+        lz = -0.35
       } else {
         // 12.2 -> 14.0s smooth hand-off to #surface waterline split (no hard cut)
         const p = smoother(clamp01((local - 12.2) / 1.8))
-        cx = lerp(isPortrait ? 0 : -1.85, 0.4, p)
-        cy = lerp(seaY + 1.02, -0.55, p)
-        cz = lerp(9.6, isPortrait ? 8.2 : 6.6, p)
-        lx = lerp(isPortrait ? 0 : -1.35, -0.1, p)
-        ly = lerp(seaY + 1.32, -0.6, p)
-        lz = 0
-        fov = lerp(40, isPortrait ? 52 : 38, p)
+        cx = lerp(isPortrait ? 0.05 : -0.42, 0.4, p)
+        cy = lerp(seaY + (isPortrait ? 0.95 : 0.82), -0.55, p)
+        cz = lerp(isPortrait ? 7.8 : 6.9, isPortrait ? 8.2 : 6.6, p)
+        lx = lerp(isPortrait ? 0.1 : 0.28, -0.1, p)
+        ly = lerp(seaY + (isPortrait ? 0.42 : 0.46), -0.6, p)
+        lz = lerp(-0.35, 0, p)
+        fov = lerp(isPortrait ? 46 : 37, isPortrait ? 52 : 38, p)
       }
     } else if (tMaster < 54) {
       // #surface (local 0..12s): waterline near 38% from top
@@ -858,8 +866,12 @@ export function OceanWorld({
 
   return (
     <>
-      <color attach="background" args={[sceneId === 'deep' ? '#0B3D4A' : COLORS.ocean]} />
-      <fogExp2 attach="fog" args={[COLORS.tealDeep, sceneId === 'deep' ? 0.09 : 0.012]} />
+      <color attach="background" args={[sceneId === 'deep' ? '#0B3D4A' : '#07141C']} />
+      {/* Fog on the boat washes the paper hull. Keep it for the underwater chapters only. */}
+      <fogExp2
+        attach="fog"
+        args={[COLORS.tealDeep, sceneId === 'boat' ? 0.0001 : sceneId === 'deep' ? 0.09 : 0.018]}
+      />
 
       {/* Volumetric Sunset / Horizon Sky Sphere */}
       <mesh renderOrder={-3}>
@@ -875,8 +887,8 @@ export function OceanWorld({
       </mesh>
 
       {/* Single sun key light + cool-teal ocean hemisphere bounce */}
-      <directionalLight color="#FFE2B8" intensity={3.0} position={[sunDirVec.x * 40, sunDirVec.y * 40, sunDirVec.z * 40]} />
-      <hemisphereLight args={['#9FB4C6', '#0B3A3E', 0.35]} />
+      <directionalLight color="#FFE2B8" intensity={4.4} position={[sunDirVec.x * 40, sunDirVec.y * 40, sunDirVec.z * 40]} />
+      <hemisphereLight args={['#D5DEE8', '#0B3A3E', 0.72]} />
 
       {/* Three.js Water container */}
       <group ref={waterGroupRef} />
@@ -932,8 +944,8 @@ export function OceanWorld({
             sheenRoughness={0.6}
             sheenColor="#FFFFFF"
             clearcoat={0}
-            emissive="#FFE7C2"
-            emissiveIntensity={0.08}
+            emissive="#FFF1D8"
+            emissiveIntensity={0.16}
             normalScale={new THREE.Vector2(0.25, 0.25)}
             side={THREE.DoubleSide}
           />

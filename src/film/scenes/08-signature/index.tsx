@@ -20,6 +20,12 @@ import { evalSignaturePhase } from './timeline'
 const SIGNATURE_SCENE = SCENES[8] // start 96, duration 16
 let rectAreaInitDone = false
 
+function ensureRectAreaLight(): void {
+  if (rectAreaInitDone || typeof window === 'undefined') return
+  RectAreaLightUniformsLib.init()
+  rectAreaInitDone = true
+}
+
 /**
  * Generates distant low horizon ridge silhouette geometry catching the obsidian fog.
  */
@@ -55,6 +61,7 @@ export function SignatureScene3D({
   const reducedMotion = useFilmStore(s => s.reducedMotion)
   const sealedSig = useFilmStore(s => s.sealedSig)
   const setDebugMapping = useFilmStore(s => s.setDebugMapping)
+  const setSelectionBox = useFilmStore(s => s.setSelectionBox)
 
   const mapped = useMemo(() => mapSignatureData(story), [story])
 
@@ -62,14 +69,14 @@ export function SignatureScene3D({
     setDebugMapping(`signature ${mapped.addressShort} | "${mapped.verdictLine}"`)
   }, [mapped.addressShort, mapped.verdictLine, setDebugMapping])
 
+  ensureRectAreaLight()
+
   useEffect(() => {
-    if (!rectAreaInitDone) {
-      RectAreaLightUniformsLib.init()
-      rectAreaInitDone = true
-    }
-  }, [])
+    return () => setSelectionBox(null)
+  }, [setSelectionBox])
 
   const slideMatRef = useRef<THREE.MeshBasicMaterial>(null)
+  const reflectionMatRef = useRef<THREE.MeshBasicMaterial>(null)
   const slideTexRef = useRef<THREE.CanvasTexture | null>(null)
   const slideCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const fontsRef = useRef<{ inter: string; serif: string; mono: string } | null>(null)
@@ -98,6 +105,10 @@ export function SignatureScene3D({
       slideMatRef.current.map = tex
       slideMatRef.current.needsUpdate = true
     }
+    if (reflectionMatRef.current) {
+      reflectionMatRef.current.map = tex
+      reflectionMatRef.current.needsUpdate = true
+    }
 
     return () => {
       tex.dispose()
@@ -111,14 +122,15 @@ export function SignatureScene3D({
     }
   }, [hillsGeo])
 
-  const lookTargetRef = useRef(new THREE.Vector3(0.35, 0.56, 0))
+  const lookTargetRef = useRef(new THREE.Vector3(0.15, 0.62, 0))
   const lastDrawKeyRef = useRef('')
+  const lastBoxKeyRef = useRef('')
 
-  // Slide physical size (1.85 x 1.04m on 16:9; aspect-safe on 1:1 and 9:16)
+  // Slide fills roughly half the frame at the start and most of it by the dolly-in.
   const slideDims = useMemo(() => {
-    if (aspect === '9:16') return { w: 1.05, h: 1.55, x: 0.2, y: 0.94, rotY: -0.22 }
-    if (aspect === '1:1') return { w: 1.45, h: 1.12, x: 0.35, y: 0.76, rotY: -0.28 }
-    return { w: 1.85, h: 1.04, x: 0.48, y: 0.78, rotY: -0.32 }
+    if (aspect === '9:16') return { w: 1.35, h: 2.15, x: 0.05, y: 1.25, rotY: -0.12 }
+    if (aspect === '1:1') return { w: 1.85, h: 1.55, x: 0.12, y: 0.95, rotY: -0.16 }
+    return { w: 2.35, h: 1.32, x: 0.18, y: 0.92, rotY: -0.16 }
   }, [aspect])
 
   useFrame(({ camera, clock }) => {
@@ -126,29 +138,36 @@ export function SignatureScene3D({
     const localTime = clamp(masterTimeRef.current - SIGNATURE_SCENE.start, 0, SIGNATURE_SCENE.duration)
     const phase = evalSignaturePhase(localTime, mapped.verdictLine.length, reducedMotion)
 
-    // Smooth dolly camera: (-1.85, 0.96, 4.1) -> (-1.35, 1.0, 3.45) at fov 36
-    const camK = smoother(localTime / 8.5)
+    // Wide enough to keep the whole plate, the floor smear and the hills in frame.
+    const camK = smoother(localTime / 12)
     const ar = aspectToNumber(aspect)
-    const zMul = ar < 0.7 ? 1.45 : ar < 1.1 ? 1.15 : 1.0
-    const startX = ar < 0.7 ? -0.95 : -1.85
-    const endX = ar < 0.7 ? -0.65 : -1.35
+    const zMul = ar < 0.7 ? 1.22 : ar < 1.1 ? 1.1 : 1.0
     cam.position.set(
-      lerp(startX, endX, camK),
-      lerp(ar < 0.7 ? 1.06 : 0.96, ar < 0.7 ? 1.1 : 1.0, camK),
-      lerp(4.1, 3.45, camK) * zMul,
+      lerp(ar < 0.7 ? -0.45 : -1.25, ar < 0.7 ? -0.2 : -0.72, camK),
+      lerp(0.72, 0.8, camK),
+      lerp(5.6, 4.05, camK) * zMul,
     )
     if (cam instanceof THREE.PerspectiveCamera) {
-      cam.fov = 36
+      cam.fov = ar < 0.7 ? 40 : 34
       cam.updateProjectionMatrix()
     }
-    lookTargetRef.current.set(slideDims.x * 0.62, slideDims.y * 0.78, 0)
+    lookTargetRef.current.set(slideDims.x * 0.45, slideDims.y * 0.62, 0)
     cam.lookAt(lookTargetRef.current)
     applyCameraLife(cam, clock.getElapsedTime(), reducedMotion)
+
+    if (lastBoxKeyRef.current !== 'cleared') {
+      lastBoxKeyRef.current = 'cleared'
+      setSelectionBox(null)
+    }
 
     // Redraw glowing slide CanvasTexture only when typed chars, blink state, or seal changes
     const canvas = slideCanvasRef.current
     const tex = slideTexRef.current
     const fonts = fontsRef.current
+    if (tex && reflectionMatRef.current && reflectionMatRef.current.map !== tex) {
+      reflectionMatRef.current.map = tex
+      reflectionMatRef.current.needsUpdate = true
+    }
     if (canvas && tex && fonts) {
       const cursorOn = Math.floor(localTime * 2) % 2 === 0 || phase.typingActive
       const sealed = Boolean(sealedSig)
@@ -176,7 +195,7 @@ export function SignatureScene3D({
   return (
     <>
       <color attach="background" args={['#0B0D0E']} />
-      <fogExp2 attach="fog" args={['#2A2C2C', 0.06]} />
+      <fogExp2 attach="fog" args={['#2A2C2C', 0.045]} />
 
       {/* Ultra-minimal ambient so the glowing slide RectAreaLight rules the mirror reflection */}
       <ambientLight intensity={0.08} color="#DCE4EC" />
@@ -191,9 +210,13 @@ export function SignatureScene3D({
         rotation={[0, slideDims.rotY, 0]}
       />
 
-      {/* Distant low horizon hills catching dark atmospheric fog */}
-      <mesh geometry={hillsGeo} position={[0, -0.02, -16]}>
-        <meshBasicMaterial color="#15181A" side={THREE.DoubleSide} />
+      {/* Horizon band so the void reads as a dark landscape, not an empty clear color. */}
+      <mesh position={[0, 1.6, -9]} renderOrder={-2}>
+        <planeGeometry args={[48, 10]} />
+        <meshBasicMaterial color="#1A1F26" />
+      </mesh>
+      <mesh geometry={hillsGeo} position={[0, 0.15, -7.2]} scale={[1.1, 1.6, 1]}>
+        <meshBasicMaterial color="#0C0E12" side={THREE.DoubleSide} />
       </mesh>
 
       {/* Blurred mirror obsidian floor */}
@@ -205,15 +228,15 @@ export function SignatureScene3D({
           <MeshReflectorMaterial
             blur={[600, 140]}
             resolution={gpuTier === 'high' ? 1024 : 512}
-            mixBlur={1.1}
-            mixStrength={2.8}
-            roughness={0.55}
+            mixBlur={1.35}
+            mixStrength={3.4}
+            roughness={0.28}
             depthScale={0.5}
             minDepthThreshold={0.4}
             maxDepthThreshold={1.4}
-            color="#0E0E0E"
-            metalness={0.45}
-            mirror={0.78}
+            color="#161616"
+            metalness={0.55}
+            mirror={0.92}
           />
         )}
       </mesh>
@@ -233,6 +256,18 @@ export function SignatureScene3D({
           />
         </mesh>
       </group>
+
+      {/* Floor smear in front of the plate. A vertical mirror sits under the floor and never shows. */}
+      <mesh position={[slideDims.x, 0.012, 0.85]} rotation={[-Math.PI / 2, 0, slideDims.rotY]} renderOrder={3}>
+        <planeGeometry args={[slideDims.w * 0.92, slideDims.h * 0.7]} />
+        <meshBasicMaterial
+          ref={reflectionMatRef}
+          transparent
+          opacity={0.28}
+          color="#B7C0CA"
+          depthWrite={false}
+        />
+      </mesh>
 
       <EffectComposer multisampling={0}>
         <Bloom

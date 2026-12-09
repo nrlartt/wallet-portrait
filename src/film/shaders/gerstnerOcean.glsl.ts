@@ -151,20 +151,21 @@ float fbmO(vec2 p) {
 }
 
 vec3 evalSkyRefl(vec3 dir, vec3 sDir) {
-  float h = clamp(dir.y, 0.0, 1.0);
+  float h = max(dir.y, 0.0);
   float sunAlign = max(dot(dir, sDir), 0.0);
-  vec3 sky = mix(vec3(0.62, 0.50, 0.33), vec3(0.30, 0.29, 0.27), smoothstep(0.0, 0.10, h));
-  sky = mix(sky, vec3(0.045, 0.060, 0.080), smoothstep(0.08, 0.55, h));
-  float planeY = max(0.035, dir.y);
+  vec3 sky = mix(vec3(0.14, 0.11, 0.07), vec3(0.022, 0.026, 0.038), smoothstep(0.0, 0.012, h));
+  sky = mix(sky, vec3(0.004, 0.006, 0.012), smoothstep(0.006, 0.16, h));
+  float planeY = max(0.018, dir.y);
   vec2 uv = dir.xz / planeY;
-  vec2 drift = vec2(uTime * 0.010, uTime * 0.004);
-  float c1 = fbmO(uv * vec2(0.55, 1.6) + drift);
-  float c2 = fbmO(uv * vec2(1.3, 3.2) - drift * 1.7 + 7.3);
-  float dens = smoothstep(0.38, 0.80, c1 * 0.65 + c2 * 0.45) * smoothstep(0.015, 0.16, dir.y);
-  float rim = pow(sunAlign, 6.0) * smoothstep(0.25, 0.65, c2);
-  vec3 cloudCol = mix(vec3(0.030, 0.036, 0.046), vec3(0.80, 0.66, 0.46), clamp(rim * 1.6 + pow(sunAlign, 18.0), 0.0, 1.0));
-  sky = mix(sky, cloudCol, dens * 0.92);
-  sky += vec3(1.0, 0.78, 0.50) * (pow(sunAlign, 8.0) * 0.35 + pow(sunAlign, 64.0) * 0.9);
+  vec2 drift = vec2(uTime * 0.008, uTime * 0.003);
+  float c1 = fbmO(uv * vec2(0.42, 1.35) + drift);
+  float c2 = fbmO(uv * vec2(1.05, 2.4) - drift * 1.6 + 7.3);
+  float dens = smoothstep(0.18, 0.62, c1 * 0.72 + c2 * 0.42) * smoothstep(-0.02, 0.012, dir.y);
+  float rim = pow(sunAlign, 4.0) * smoothstep(0.2, 0.62, c2);
+  vec3 cloudCol = mix(vec3(0.012, 0.015, 0.024), vec3(0.26, 0.24, 0.22), clamp(rim * 1.35 + pow(sunAlign, 22.0) * 0.85, 0.0, 1.0));
+  sky = mix(sky, cloudCol, dens * 0.97);
+  sky += vec3(0.85, 0.48, 0.18) * pow(sunAlign, 14.0) * 0.16;
+  sky += vec3(1.25, 0.95, 0.55) * pow(sunAlign, 220.0) * 1.6;
   return sky;
 }
 
@@ -200,10 +201,12 @@ void main() {
 
   vec3 col = mix(subsurface, skyCol, fresnel);
 
-  // Tight specular sun glitter path + broad warm sheen
-  float specTight = pow(max(dot(R, sDir), 0.0), 900.0) * 9.0;
-  float specBroad = pow(max(dot(R, sDir), 0.0), 60.0) * 0.25;
-  col += vec3(1.0, 0.90, 0.72) * (specTight + specBroad);
+  // Glitter path under the sun: a broad sheen plus a tight HDR sparkle.
+  float sunRefl = max(dot(R, sDir), 0.0);
+  float specTight = pow(sunRefl, 280.0) * 18.0;
+  float specBroad = pow(sunRefl, 24.0) * 0.85;
+  float specSheen = pow(sunRefl, 6.0) * 0.22;
+  col += vec3(1.15, 0.98, 0.72) * (specTight + specBroad + specSheen);
 
   // Foam on sharp wave crests broken by multi-scale fbm noise
   if (vJacobian < 0.35) {
@@ -212,10 +215,10 @@ void main() {
     col = mix(col, vec3(0.80, 0.89, 0.87), foam * 0.8);
   }
 
-  // Horizon distance haze past 25 m
+  // Cool distance haze. A warm beige haze was turning the horizon into fog.
   float dist = length(uCamPos - vWorldPos);
-  float haze = smoothstep(25.0, 140.0, dist);
-  col = mix(col, vec3(0.33, 0.25, 0.15), haze * 0.55);
+  float haze = smoothstep(48.0, 170.0, dist);
+  col = mix(col, vec3(0.09, 0.10, 0.11), haze * 0.42);
 
   gl_FragColor = vec4(col, 1.0);
 }

@@ -1,11 +1,9 @@
 'use client'
 
-import { MeshReflectorMaterial } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import { Bloom, EffectComposer } from '@react-three/postprocessing'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { COLORS } from '@/src/config/constants'
 import { formatUsd } from '@/src/story/format'
 import type { StoryJSON } from '@/src/story/types'
 import { aspectToNumber } from '../../camera/fitCamera'
@@ -14,7 +12,7 @@ import { FilmGrade, GRADES } from '../../post/FilmGrade'
 import { GRADIENT_SKY_FRAGMENT, GRADIENT_SKY_VERTEX } from '../../shaders/gradientSky.glsl'
 import { useFilmStore } from '../../store'
 import { SCENES } from '../../timeline'
-import { clamp01, projectBoxToStagePct } from '../../utils/color'
+import { clamp01 } from '../../utils/color'
 import { drawAgendaChartSlide, resolveCssFontFamily } from '../00-report/slideCanvas'
 import { mapTowerData } from './mapping'
 
@@ -174,20 +172,19 @@ export function TowerScene3D({
   const tipDotRef = useRef<THREE.Mesh>(null)
   const cloudGroupRef = useRef<THREE.Group>(null)
   const dirLightRef = useRef<THREE.DirectionalLight>(null)
+  const heroGroupRef = useRef<THREE.Group>(null)
+  const stackGroupRef = useRef<THREE.Group>(null)
+  const curveGroupRef = useRef<THREE.Group>(null)
 
   // Sky uniforms held cleanly via state so useFrame never mutates a useMemo output
   const [skyUniforms] = useState(() => ({
-    uTopColor: { value: new THREE.Color('#1D549F') },
-    uMidColor: { value: new THREE.Color('#7BA5D0') },
-    uHorizonColor: { value: new THREE.Color('#CBD8E4') },
+    uZenithColor: { value: new THREE.Color('#2F6EBE') },
+    uHorizonColor: { value: new THREE.Color('#F3D2AE') },
   }))
 
   // Reusable camera look target & scratch Box3 (zero per-frame allocations)
   const lookTargetRef = useRef(new THREE.Vector3(0, 1.4, 0))
-  const scratchBoxRef = useRef(new THREE.Box3())
-  const scratchMinRef = useRef(new THREE.Vector3())
-  const scratchMaxRef = useRef(new THREE.Vector3())
-  const boxActiveRef = useRef(false)
+  const clearedBoxRef = useRef(false)
 
   // Build standing Agenda/Excel base slide CanvasTexture (continuity with #report Slide 2)
   const baseSlideTex = useMemo(() => {
@@ -195,7 +192,7 @@ export function TowerScene3D({
     const sans = resolveCssFontFamily('--font-sans', 'sans-serif')
     const c = document.createElement('canvas')
     const pts = story.curve30d.points ?? [{ usd: 100 }, { usd: 140 }, { usd: 210 }]
-    drawAgendaChartSlide(c, pts, sans)
+    drawAgendaChartSlide(c, pts, sans, 'portrait')
     const tex = new THREE.CanvasTexture(c)
     tex.colorSpace = THREE.SRGBColorSpace
     tex.anisotropy = 4
@@ -264,15 +261,15 @@ export function TowerScene3D({
   const cloudNodes = useMemo(() => {
     const seeds = mapped.cloudSeeds
     const items: Array<{ pos: [number, number, number]; scale: number; opacity: number; speed: number }> = []
-    const baseY = mapped.heightMeters * 0.56
-    for (let i = 0; i < 16; i++) {
-      const angle = (i / 16) * Math.PI * 2 + seeds[i % 3] * 1.1
-      const radius = 2.6 + (i % 4) * 1.45
-      const y = baseY + ((i % 5) - 2) * 0.65
+    const baseY = 1.15
+    for (let i = 0; i < 18; i++) {
+      const angle = (i / 18) * Math.PI * 2 + seeds[i % 3] * 1.1
+      const radius = 7.5 + (i % 5) * 2.4
+      const y = baseY + ((i % 5) - 2) * 0.28
       items.push({
-        pos: [Math.cos(angle) * radius, y, Math.sin(angle) * radius - 1.2],
-        scale: 3.4 + (i % 3) * 1.5,
-        opacity: 0.36 + (i % 3) * 0.14,
+        pos: [Math.cos(angle) * radius, y, Math.sin(angle) * radius - 4.5],
+        scale: 6.2 + (i % 3) * 2.4,
+        opacity: 0.42 + (i % 3) * 0.12,
         speed: (i % 2 === 0 ? 1 : -1) * (0.04 + (i % 4) * 0.015),
       })
     }
@@ -285,43 +282,54 @@ export function TowerScene3D({
     const aspectRatio = aspectToNumber(aspect)
     const portraitZoom = aspectRatio < 0.7 ? 1.88 : aspectRatio < 1.1 ? 1.25 : 1.0
     const H = mapped.heightMeters
-    const stackOffsetX = aspect === '9:16' ? 0.24 : 0.72
 
-    // 3-beat choreography over 16s:
-    // 0..3s: Pullback from standing Agenda/Excel slide & bottom sheets
-    // 3..11s: Smoother crane-up following the page stack and crimson 3D tube
-    // 11..16s: Cloud-sea summit hold above the horizon
-    let camX = 0
-    let camY = 1.1
-    let camZ = 4.2
-    let lookX = 0
-    let lookY = 1.0
-    let fov = 38
+    // 0..4.5s close on the chart plate, 4.5..9.5s pull back over the wet plain,
+    // 9.5..16s the plate grows into a page stack above the cloud sea.
+    let camX = 0.35
+    let camY = 1.15
+    let camZ = 5.6
+    let lookX = 0.85
+    let lookY = 2.05
+    let fov = 30
 
-    if (t < 3.0) {
-      const k0 = smoother(t / 3.0)
-      camX = lerp(-0.85, -1.55, k0)
-      camY = lerp(0.95, 1.55, k0)
-      camZ = lerp(2.8, 4.65, k0) * portraitZoom
-      lookX = lerp(-0.45, 0.0, k0)
-      lookY = lerp(0.75, 1.5, k0)
-      fov = lerp(35, 39, k0)
-    } else if (t < 11.0) {
-      const k1 = smoother((t - 3.0) / 8.0)
-      camX = lerp(-1.55, 1.65, k1)
-      camY = lerp(1.55, H * 0.92 + 0.4, k1)
-      camZ = lerp(4.65, 4.45, k1) * portraitZoom
-      lookX = lerp(0.0, 0.05, k1)
-      lookY = lerp(1.5, H * 0.82, k1)
-      fov = lerp(39, 43, k1)
+    if (t < 4.5) {
+      const k0 = smoother(t / 4.5)
+      camX = lerp(1.7, 0.4, k0)
+      camY = lerp(1.25, 1.4, k0)
+      camZ = lerp(4.6, 6.4, k0) * portraitZoom
+      lookX = lerp(2.15, 2.2, k0)
+      lookY = lerp(1.85, 1.75, k0)
+      fov = lerp(30, 33, k0)
+    } else if (t < 9.5) {
+      const k1 = smoother((t - 4.5) / 5.0)
+      camX = lerp(0.2, -3.6, k1)
+      camY = lerp(1.4, 1.85, k1)
+      camZ = lerp(6.4, 10.4, k1) * portraitZoom
+      lookX = lerp(2.6, 3.4, k1)
+      lookY = lerp(1.75, 1.65, k1)
+      fov = lerp(33, 36, k1)
     } else {
-      const k2 = smoother((t - 11.0) / 5.0)
-      camX = lerp(1.65, 2.15, k2)
-      camY = lerp(H * 0.92 + 0.4, H + 0.65, k2)
-      camZ = lerp(4.45, 4.85, k2) * portraitZoom
-      lookX = lerp(0.05, 0.0, k2)
-      lookY = lerp(H * 0.82, H * 0.9, k2)
-      fov = lerp(43, 44, k2)
+      const k2 = smoother((t - 9.5) / 6.5)
+      camX = lerp(-2.4, 0.8, k2)
+      camY = lerp(1.7, H * 0.55 + 1.2, k2)
+      camZ = lerp(9.6, 8.2, k2) * portraitZoom
+      lookX = lerp(2.35, 2.1, k2)
+      lookY = lerp(1.65, H * 0.42 + 1.8, k2)
+      fov = lerp(36, 42, k2)
+    }
+
+    const stackK = smoother(clamp((t - 9.0) / 6.0, 0, 1))
+    if (stackGroupRef.current) {
+      stackGroupRef.current.visible = stackK > 0.03
+      // Match the chart plate width; grow upward from its top edge.
+      stackGroupRef.current.scale.set(3.7, Math.max(0.001, stackK), 1.15)
+    }
+    if (curveGroupRef.current) {
+      curveGroupRef.current.visible = stackK > 0.18
+    }
+    if (heroGroupRef.current) {
+      const peel = smoother(clamp((t - 10.5) / 4.5, 0, 1))
+      heroGroupRef.current.rotation.x = lerp(0.02, -0.22, peel)
     }
 
     cam.position.set(camX, camY, camZ)
@@ -329,7 +337,7 @@ export function TowerScene3D({
       cam.fov = fov
       cam.updateProjectionMatrix()
     }
-    lookTargetRef.current.set(lookX + stackOffsetX * 0.45, lookY, 0)
+    lookTargetRef.current.set(lookX, lookY, 0)
     cam.lookAt(lookTargetRef.current)
     if (cam instanceof THREE.PerspectiveCamera) {
       applyCameraLife(cam, clock.getElapsedTime(), reducedMotion)
@@ -364,35 +372,14 @@ export function TowerScene3D({
       }
     }
 
-    // Project summit selection box during 9.6s..12.8s
-    if (t >= 9.6 && t <= 12.8) {
-      const targetPt = curveResources
-        ? curveResources.endPoint
-        : new THREE.Vector3(0, H * 0.88, 0.5)
-      scratchMinRef.current.set(targetPt.x - 0.35, targetPt.y - 0.22, targetPt.z - 0.1)
-      scratchMaxRef.current.set(targetPt.x + 0.35, targetPt.y + 0.22, targetPt.z + 0.1)
-      scratchBoxRef.current.set(scratchMinRef.current, scratchMaxRef.current)
-      const box = projectBoxToStagePct(scratchBoxRef.current, cam, 1.5)
-      if (box) {
-        boxActiveRef.current = true
-        setSelectionBox({
-          ...box,
-          label: mapped.totalUsdDisplay,
-          showLabel: true,
-          fill: false,
-          thickness: 2.2,
-          visible: true,
-        })
-      }
-    } else if (boxActiveRef.current) {
-      boxActiveRef.current = false
+    if (!clearedBoxRef.current) {
+      clearedBoxRef.current = true
       setSelectionBox(null)
     }
   })
 
   const skyGeo = useMemo(() => new THREE.SphereGeometry(68, 28, 20), [])
   const pageGeo = useMemo(() => new THREE.BoxGeometry(1.6, 0.085, 0.9), [])
-  const stackOffsetX = aspect === '9:16' ? 0.24 : 0.72
 
   useEffect(() => {
     return () => {
@@ -403,7 +390,7 @@ export function TowerScene3D({
 
   return (
     <>
-      <fog attach="fog" args={['#BECAD5', 14, 52]} />
+      <fog attach="fog" args={['#E7D3BE', 70, 220]} />
 
       {/* Sky dome: zenith #2F6BAD -> horizon #BECAD5 */}
       <mesh geometry={skyGeo}>
@@ -417,8 +404,8 @@ export function TowerScene3D({
       </mesh>
 
       {/* Sunrise illumination */}
-      <ambientLight intensity={0.48} color="#DCE7F3" />
-      <hemisphereLight args={['#B9D3EE', '#9D968B', 0.62]} />
+      <ambientLight intensity={0.28} color="#DCE7F3" />
+      <hemisphereLight args={['#B9D3EE', '#8A8178', 0.34]} />
       <directionalLight
         ref={dirLightRef}
         position={[7, mapped.heightMeters + 6, 8]}
@@ -431,35 +418,35 @@ export function TowerScene3D({
       {/* Wet reflective sunrise ground */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
         <planeGeometry args={[90, 90]} />
-        {gpuTier === 'low' ? (
-          <meshStandardMaterial color="#B8B2A8" roughness={0.45} metalness={0.15} />
-        ) : (
-          <MeshReflectorMaterial
-            blur={[400, 100]}
-            resolution={gpuTier === 'high' ? 1024 : 512}
-            mixBlur={0.9}
-            mixStrength={1.4}
-            roughness={0.15}
-            depthScale={0.5}
-            minDepthThreshold={0.4}
-            maxDepthThreshold={1.4}
-            color="#B8B2A8"
-            metalness={0.35}
-            mirror={0.45}
-          />
-        )}
+        {/* A real mirror pass was blowing the plain out to white on the film grade.
+            A wet stone material keeps the sunrise ground readable. */}
+        <meshStandardMaterial color="#C4B5A4" roughness={0.32} metalness={0.28} />
       </mesh>
 
-      {/* Standing base chart slide from #report Slide 2 (1.6 x 0.9 m) */}
+      {/* Large chart plate — the same curve, standing on the wet plain like the reference. */}
       {baseSlideTex && (
-        <mesh position={[stackOffsetX - 1.25, 0.46, 0.52]} rotation={[-0.14, 0.26, 0]} castShadow receiveShadow>
-          <boxGeometry args={[1.6, 0.9, 0.024]} />
-          <meshStandardMaterial map={baseSlideTex} roughness={0.62} metalness={0.04} />
-        </mesh>
+        <group ref={heroGroupRef} position={[3.15, 1.78, 0]}>
+          <mesh position={[0, 0, -0.03]} castShadow>
+            <boxGeometry args={[6.05, 3.46, 0.06]} />
+            <meshStandardMaterial color="#E4DDD2" roughness={0.72} metalness={0.02} />
+          </mesh>
+          <mesh position={[0, 0, 0.02]}>
+            <planeGeometry args={[5.9, 3.32]} />
+            <meshBasicMaterial map={baseSlideTex} toneMapped={false} />
+          </mesh>
+        </group>
       )}
 
-      {/* Vertical stack of 56 physical slide sheets (1.6 x 0.9 m, +/-3.5 deg twist) */}
-      <group position={[stackOffsetX, 0, 0]}>
+      {/* Tiny human silhouette for scale on the reflective plain. */}
+      <group position={[-4.8, 0, 11]}>
+        <mesh position={[0, 0.28, 0]}>
+          <capsuleGeometry args={[0.07, 0.28, 3, 6]} />
+          <meshBasicMaterial color="#1A1C22" />
+        </mesh>
+      </group>
+
+      {/* Page stack grows out of the top of the chart after the pullback. */}
+      <group ref={stackGroupRef} position={[3.15, 3.5, -0.4]} visible={false}>
         {pages.map((p, idx) => {
           const isTop = idx === pages.length - 1
           const edgeTex = labelTextures[p.labelSlot]
@@ -486,9 +473,9 @@ export function TowerScene3D({
         })}
       </group>
 
-      {/* Glowing crimson 3D curve climbing the stack */}
+      {/* Glowing crimson 3D curve climbing the stack once the pages have risen. */}
       {curveResources && (
-        <group>
+        <group ref={curveGroupRef} position={[0.4, 3.5, -0.15]} visible={false}>
           <mesh ref={tubeRef} geometry={curveResources.geo}>
             <meshStandardMaterial
               color="#E5372A"
@@ -623,14 +610,14 @@ export function TowerOverlay2D({ story }: { story: StoryJSON }) {
         </p>
       </div>
 
-      {/* Match-cut sunrise glow into #boat horizon */}
+      {/* Short warm dip into the boat horizon. A full beige wash used to hide the cut. */}
       {flashAlpha > 0 && (
         <div
           aria-hidden="true"
           className="absolute inset-0 z-30"
           style={{
-            opacity: flashAlpha,
-            background: `radial-gradient(circle at 52% 48%, ${COLORS.sunsetGold} 0%, #EFE3CE 78%)`,
+            opacity: flashAlpha * 0.35,
+            background: 'linear-gradient(to bottom, rgba(20,28,40,0) 20%, rgba(243,210,174,0.55) 100%)',
           }}
         />
       )}

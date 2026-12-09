@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { logInfo } from './log'
 
 const EnvSchema = z.object({
   COINGECKO_PLAN: z.enum(['analyst', 'pro', 'demo']).default('analyst'),
@@ -40,9 +41,9 @@ export function getEnv(): AppEnv {
   if (raw.DATA_MODE === 'live' && !raw.COINGECKO_API_KEY.trim()) {
     if (!warnedMissingKey) {
       warnedMissingKey = true
-      console.error(
-        '[wallet-portrait] DATA_MODE=live but COINGECKO_API_KEY is missing; switching to fixtures mode.',
-      )
+      logInfo('fixtures-fallback', {
+        reason: 'COINGECKO_API_KEY missing; serving sample fixtures',
+      })
     }
     effectiveDataMode = 'fixtures'
   }

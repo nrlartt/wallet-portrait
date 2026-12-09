@@ -6,6 +6,12 @@ import { k, out3, in2 } from '../../ease'
 import { useFilmStore } from '../../store'
 import { mapBoatData } from './mapping'
 
+function fitSymbol(symbol: string): string {
+  const clean = symbol.trim()
+  if (clean.length <= 16) return clean
+  return `${clean.slice(0, 14)}…`
+}
+
 /**
  * Pure G2 light display typography directly on the picture (Unbounded 300 80 px @1920),
  * ZERO blurred scrims, boxes, or dashboard stat strips.
@@ -73,7 +79,7 @@ export function BoatOverlay2D({ story }: { story: StoryJSON }) {
             <>
               Your anchor is
               <br />
-              {mapped.symbol}.
+              {fitSymbol(mapped.symbol)}.
             </>
           )}
         </h2>
